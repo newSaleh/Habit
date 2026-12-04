@@ -25,8 +25,9 @@
     { name: 'التدوين اليومي', emoji: '✍️', color: '#D9467E', stack: 'أشرب قهوة الصباح', cue: 'على مكتبي', mini: 'جملة واحدة', identity: 'يعرف نفسه' },
     { type: 'quit', name: 'التدخين', emoji: '🚭', color: '#5F6672', stack: 'أشرب ماء وأمشي دقيقتين', cue: 'بعد الأكل ومع التوتر', identity: 'لا يدخّن' },
     { type: 'quit', name: 'الجوال قبل النوم', emoji: '📱', color: '#7C5CE0', stack: 'أقرأ كتابًا ورقيًا', cue: 'في السرير', identity: 'يحترم نومه' },
-    { type: 'quit', name: 'السكريات', emoji: '🍬', color: '#D9467E', stack: 'آكل فاكهة', cue: 'بعد الغداء', identity: 'يغذّي جسده جيدًا' },
+    { type: 'quit', name: 'السكريات', emoji: '🍬', color: '#D9467E', stack: 'آكل فاكهة', cue: 'بعد الغداء', mini: 'لقمة واحدة في اليوم', identity: 'يغذّي جسده جيدًا' },
     { type: 'quit', name: 'المشروبات الغازية', emoji: '🥤', color: '#E07A2E', stack: 'أشرب ماء باردًا', cue: 'مع الوجبات', identity: 'يهتم بصحته' },
+    { type: 'quit', name: 'أكل الأظافر', emoji: '💅', color: '#12949B', stack: 'أشبك يديّ أو أمسك شيئًا', cue: 'مع التوتر أو الملل', mini: 'أنتبه وأتوقف فورًا', identity: 'هادئ ويعتني بنفسه' },
     { type: 'quit', name: 'التسويف', emoji: '⏳', color: '#C9951A', stack: 'أبدأ دقيقتين فقط', cue: 'عند المهام الصعبة', identity: 'ينجز في وقته' },
   ];
   const isQuit = (h) => h.type === 'quit';
@@ -95,14 +96,14 @@
   // عادات الإقلاع: ✓ تلقائيًا كل يوم، إلا إن سُجّلت «زلّة»
   const statusOf = (h, k) => {
     const v = state.log[k] && state.log[k][h.id];
-    if (h.type === 'quit') return v === 'slip' || k < h.created || k > todayKey() ? null : 'done';
+    if (h.type === 'quit') return v === 'slip' || k < h.created || k > todayKey() ? null : v === 'mini' ? 'mini' : 'done';
     return v || null;
   };
   const isDone = (h, k) => !!statusOf(h, k);
   const scheduled = (h, k) => k >= h.created && h.days.includes(dowOf(k));
 
   function setStatus(h, k, st) {
-    if (isQuit(h)) st = st ? null : 'slip';
+    if (isQuit(h)) st = st === 'mini' ? 'mini' : st ? null : 'slip'; // ✓ نظيف · ½ ضمن الحد · ✗ زلّة
     if (st) { (state.log[k] = state.log[k] || {})[h.id] = st; }
     else if (state.log[k]) { delete state.log[k][h.id]; if (!Object.keys(state.log[k]).length) delete state.log[k]; }
     save();
@@ -256,13 +257,21 @@
   }
 
   function quitRow(h, k, isToday, i) {
-    const clean = !!statusOf(h, k);
+    const st = statusOf(h, k);
+    const clean = !!st;
     const streak = currentStreak(h);
-    const sub = clean
+    const sub = st === 'mini' ? `ضمن حدّك المسموح — ضبط نفس حقيقي` : clean
       ? (h.stack ? `عند الرغبة: ${h.stack}` : (isToday ? 'يومك نظيف — اضغط فقط إن فعلتها' : 'كان يومًا نظيفًا'))
       : 'زلّة — لا بأس، المهم ألا تتكرر';
-    const chips = clean && streak > 0 ? `<div class="meta"><span class="chip shield">🛡️ <span class="num">${streak}</span> ${streak === 1 ? 'يوم نظيف' : streak === 2 ? 'يومان نظيفان' : streak <= 10 ? 'أيام نظيفة' : 'يومًا نظيفًا'}</span></div>` : '';
-    return `<div class="habit quit ${clean ? 'done' : 'slip'}" data-id="${h.id}" data-flip="${h.id}" data-act="toggle" style="--c:${h.color};--i:${i}" role="button" tabindex="0"
+    const cs = [];
+    if (clean && streak > 0) cs.push(`<span class="chip shield">🛡️ <span class="num">${streak}</span> ${streak === 1 ? 'يوم نظيف' : streak === 2 ? 'يومان نظيفان' : streak <= 10 ? 'أيام نظيفة' : 'يومًا نظيفًا'}</span>`);
+    if (h.mini) {
+      cs.push(st === 'mini'
+        ? `<button class="chip mini-on" data-act="mini" title="ألغِ «ضمن الحد»">½ ضمن الحد</button>`
+        : `<button class="chip mini-btn" data-act="mini" title="سجّل أنك بقيت ضمن الحد">½ ضمن الحد: ${esc(h.mini)}</button>`);
+    }
+    const chips = cs.length ? `<div class="meta">${cs.join('')}</div>` : '';
+    return `<div class="habit quit ${clean ? 'done' : 'slip'} ${st === 'mini' ? 'limit' : ''}" data-id="${h.id}" data-flip="${h.id}" data-act="toggle" style="--c:${h.color};--i:${i}" role="button" tabindex="0"
         aria-pressed="${clean}" aria-label="${esc(h.name)} — اضغط إن فعلتها">
       <div class="emoji">${esc(h.emoji)}</div>
       <div class="body">
@@ -497,7 +506,7 @@
       const label = fmt(fromKey(k), { weekday: 'short', day: 'numeric', month: 'short' });
       let title = label;
       if (k > t || k < h.created) cls = 'na';
-      else if (isQuit(h)) { cls = st ? 'l3' : 'slip'; title += st ? ' · يوم نظيف' : ' · زلّة'; }
+      else if (isQuit(h)) { cls = st === 'mini' ? 'l2' : st ? 'l3' : 'slip'; title += st === 'mini' ? ' · ضمن الحد' : st ? ' · يوم نظيف' : ' · زلّة'; }
       else if (st === 'done') { cls = 'l3'; title += ' · تم'; }
       else if (st === 'mini') { cls = 'l1'; title += ' · نسخة مصغرة'; }
       else if (!scheduled(h, k)) { cls = 'off'; title += ' · غير مجدولة'; }
@@ -661,6 +670,7 @@
     { i: '🔥', t: 'النفور من الخسارة', p: 'ألم الخسارة أقوى من متعة الربح المكافئ؛ لذلك تنبيه «سلسلتك في خطر» أقوى من مجرد عدّاد.', c: 'Kahneman & Tversky (1979), Econometrica 47(2)', a: 'شارة «لا تخسرها»' },
     { i: '⏰', t: 'المواعيد النهائية', p: 'المواعيد النهائية الواضحة تقلّل التسويف وتحسّن الأداء.', c: 'Ariely & Wertenbroch (2002), Psychological Science 13(3)', a: 'عدّاد نهاية اليوم' },
     { i: '🛡️', t: 'كسر العادات بخطة بديلة', p: 'خطط «إذا… فإن…» التي تحدد ماذا ستفعل بدل العادة السيئة عند ظهور محفّزها ساعدت على كسر عادات تلقائية راسخة.', c: 'Adriaanse, Gollwitzer, De Ridder, de Wit & Kroese (2011), Personality and Social Psychology Bulletin 37(4)', a: 'حقل «ماذا ستفعل بدلًا منها؟» في عادات الإقلاع' },
+    { i: '½', t: 'الحد المسموح يمنع «خلاص خربت»', p: 'من يرى الزلّة الصغيرة فشلًا كاملًا يكمل غالبًا حتى النهاية. القواعد المرنة تتفوق على «كل شيء أو لا شيء»، والاستثناء المخطط له مسبقًا يحسّن الالتزام بالهدف. لكن ليس لكل عادة: في التدخين مثلًا يجرّ القليلُ الكثيرَ.', c: 'Marlatt & Gordon (1985), Relapse Prevention; Westenhoefer, Stunkard & Pudel (1999), International Journal of Eating Disorders 26(1); Coelho do Vale, Pieters & Zeelenberg (2016), Journal of Consumer Research 43(1)', a: '«الحد المسموح» في عادات الإقلاع' },
     { i: '🤍', t: 'سامح نفسك بعد الزلّة', p: 'الطلاب الذين سامحوا أنفسهم على التسويف سوّفوا أقل في المرة التالية؛ جلد الذات لا يمنع التكرار.', c: 'Wohl, Pychyl & Bennett (2010), Personality and Individual Differences 48(7)', a: 'رسالة «لا بأس» عند تسجيل الزلّة' },
     { i: '🌅', t: 'تأثير البداية الجديدة', p: 'بدايات الأسابيع والشهور تزيد السعي نحو الأهداف لأنها تفصلنا ذهنيًا عن إخفاقات الماضي.', c: 'Dai, Milkman & Riis (2014), Management Science 60(10)', a: 'لافتة البداية الجديدة' },
   ];
@@ -680,7 +690,7 @@
         <button class="rowlink" data-act="import"><span class="ri">${ICON.upload}</span><span><b>استيراد من Excel</b><small>ملف ‎.xlsx‎ أو ‎.csv‎ — دمج أو استبدال</small></span></button>
         <button class="rowlink" data-act="template"><span class="ri">${ICON.sheet}</span><span><b>تحميل قالب فارغ</b><small>املأه بعاداتك ثم استورده</small></span></button>
         <div class="excel-note">
-          ملف صغير جدًا بورقتين: <code>العادات</code> (التعريفات)، و<code>السجل</code> (صف لكل يوم وعمود لكل عادة: ✓ تم · ½ مصغرة · ✗ زلّة).
+          ملف صغير جدًا بورقتين: <code>العادات</code> (التعريفات)، و<code>السجل</code> (صف لكل يوم وعمود لكل عادة: ✓ تم · ½ مصغرة أو ضمن الحد · ✗ زلّة).
           عدّلهما في Excel ثم استورد. ويمكنك أيضًا استيراد أي جدول فيه عمود «التاريخ» وعمود لكل عادة.
         </div>
       </div>
@@ -759,7 +769,7 @@
     const k = ui.date;
     if (k > todayKey()) return;
     const prev = statusOf(h, k);
-    const next = mode === 'mini' ? (prev === 'mini' ? null : 'mini') : (prev ? null : 'done');
+    const next = mode === 'mini' ? (prev === 'mini' ? (isQuit(h) ? 'done' : null) : 'mini') : (prev ? null : 'done');
     const beforeDay = dayCounts(k);
     setStatus(h, k, next);
     haptic();
@@ -767,14 +777,18 @@
     const row = $(`.habit[data-id="${id}"]`);
     if (isQuit(h)) {
       if (row) {
-        row.classList.remove('done', 'slip', 'pop');
+        row.classList.remove('done', 'slip', 'limit', 'pop');
         row.classList.add(next ? 'done' : 'slip');
+        if (next === 'mini') row.classList.add('limit');
         if (next) { void row.offsetWidth; row.classList.add('pop'); }
         row.setAttribute('aria-pressed', String(!!next));
       }
       liveRings(k);
       updateBadge();
-      if (next) toast('تم التراجع ✓', 'يومك نظيف من جديد');
+      if (next === 'mini') toast('ضمن الحد ½', 'التزمت بحدك — يُحسب يومًا ناجحًا وسلسلتك مستمرة');
+      else if (next && prev === 'mini') toast('يوم نظيف تمامًا ✓', 'أفضل من الحد نفسه');
+      else if (next) toast('تم التراجع ✓', 'يومك نظيف من جديد');
+      else if (h.mini) toast('تجاوزت الحد هذه المرة 🤍', 'لا بأس — الزلّة لا تمحو ما بنيته', { label: 'تراجع', fn: () => { setStatus(h, k, prev); render({ flip: true }); updateBadge(); } });
       else toast('سُجّلت الزلّة بصدق 🤍', 'لا بأس — سامح نفسك، والمهم ألا تتكرر', { label: 'تراجع', fn: () => toggle(id, 'done') });
       clearTimeout(reorderTimer);
       reorderTimer = setTimeout(() => { if (ui.tab === 'today') render({ flip: true }); }, 300);
@@ -1084,6 +1098,11 @@
         <label for="f-stack">ماذا ستفعل بدلًا منها حين تأتيك الرغبة؟</label>
         <input class="input" id="f-stack" maxlength="80" placeholder="أشرب ماء وأمشي دقيقتين" value="${esc(draft.stack)}" enterkeyhint="done" />
         <p class="why">خطة «إذا جاءت الرغبة، سأفعل كذا» تساعد على كسر العادات التلقائية.</p>
+      </div>
+      <div class="field">
+        <label for="f-mini">الحد المسموح <small>اختياري</small></label>
+        <input class="input" id="f-mini" maxlength="60" placeholder="لقمة واحدة · أنتبه وأتوقف فورًا" value="${esc(draft.mini)}" enterkeyhint="done" />
+        <p class="why">حدّده الآن لا وقت الرغبة. البقاء ضمنه يُحسب يومًا ناجحًا، فلا تقع في فخ «خلاص خربت». اتركه فارغًا لما يجرّ قليلُه كثيرَه، كالتدخين.</p>
       </div>` : `<div class="field">
         <label for="f-stack">متى؟ اربطها بشيء تفعله كل يوم</label>
         <div class="input-prefix"><span>بعد أن</span><input class="input" id="f-stack" maxlength="80" placeholder="أصلّي الفجر" value="${esc(draft.stack)}" enterkeyhint="done" /></div>
@@ -1151,7 +1170,7 @@
         days: quit ? [...ALL_DAYS] : draft.days,
         stack: quit ? draft.stack.trim() : draft.stack.trim().replace(/^بعد\s+(أن\s+)?/, ''),
         cue: draft.cue.trim(),
-        mini: quit ? '' : draft.mini.trim(),
+        mini: draft.mini.trim(),
         identity: draft.identity.trim().replace(/^أنا\s+(شخص\s+)?/, ''),
       };
       if (isEdit) {
@@ -1176,7 +1195,7 @@
     days: ['الأيام', 'days', 'schedule'],
     stack: ['بعد أن', 'stack', 'after'],
     cue: ['متى وأين', 'أين', 'cue', 'when', 'where'],
-    mini: ['النسخة المصغرة', 'المصغرة', 'mini', 'tiny'],
+    mini: ['النسخة المصغرة', 'المصغرة', 'الحد المسموح', 'mini', 'tiny', 'limit'],
     identity: ['الهوية', 'أنا شخص', 'identity'],
     created: ['تاريخ البدء', 'البدء', 'created', 'start'],
   };
@@ -1270,7 +1289,7 @@
               days: type === 'quit' ? [...ALL_DAYS] : parseDays(col.days ? r[col.days] : ''),
               stack: col.stack ? String(r[col.stack]).trim().replace(/^بعد\s+(أن\s+)?/, '') : '',
               cue: col.cue ? String(r[col.cue]).trim() : '',
-              mini: col.mini && type !== 'quit' ? String(r[col.mini]).trim() : '',
+              mini: col.mini ? String(r[col.mini]).trim() : '',
               identity: col.identity ? String(r[col.identity]).trim().replace(/^أنا\s+(شخص\s+)?/, '') : '',
               created: (col.created && parseDateCell(r[col.created])) || null,
             });
@@ -1280,7 +1299,7 @@
     }
 
     const put = (k, h, st) => { if (k && h && st) (log[k] = log[k] || {})[h.id] = st; };
-    const mark = (h, v) => (isQuit(h) ? (parseSlip(v) ? 'slip' : null) : parseStatus(v));
+    const mark = (h, v) => (isQuit(h) ? (parseSlip(v) ? 'slip' : parseStatus(v) === 'mini' ? 'mini' : null) : parseStatus(v));
 
     // 2) السجل (صيغة طويلة)
     const ls = findSheet(wb, ['السجل', 'log']);
@@ -1356,7 +1375,7 @@
    * الحجم: نحو 10–15 مرة أصغر من ملفات SheetJS الافتراضية.
    */
   const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  const H_HEAD = ['العادة', 'النوع', 'الرمز', 'اللون', 'الأيام', 'بعد أن (أو البديل)', 'متى وأين', 'النسخة المصغرة', 'الهوية (أنا شخص…)', 'تاريخ البدء'];
+  const H_HEAD = ['العادة', 'النوع', 'الرمز', 'اللون', 'الأيام', 'بعد أن (أو البديل)', 'متى وأين', 'المصغرة أو الحد المسموح', 'الهوية (أنا شخص…)', 'تاريخ البدء'];
   const xmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
   const colName = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
   const excelSerial = (k) => daysBetween('1899-12-30', k);
@@ -1597,13 +1616,13 @@
     const quit = TEMPLATES.find((x) => x.type === 'quit');
     const hRows = [H_HEAD,
       ...build.map((x, i) => [x.name, 'بناء', x.emoji, x.color, i ? 'السبت، الاثنين، الأربعاء' : 'يوميًا', x.stack, x.cue, x.mini, x.identity, today]),
-      [quit.name, 'إقلاع', quit.emoji, quit.color, '', quit.stack, quit.cue, '', quit.identity, today]];
+      [quit.name, 'إقلاع', quit.emoji, quit.color, '', quit.stack, quit.cue, quit.mini || '', quit.identity, today]];
     const lRows = [['التاريخ', ...hRows.slice(1).map((r) => r[0])], [today, '✓', '½', '✗']];
     const help = [
       ['كيف تستخدم هذا القالب'],
       ['1) ورقة «العادات»: سطر لكل عادة. العمود الإلزامي الوحيد هو «العادة». «النوع»: بناء أو إقلاع.'],
       ['2) «الأيام»: اكتب «يوميًا» أو أسماء الأيام مفصولة بفاصلة. عادات الإقلاع يومية دائمًا.'],
-      ['3) ورقة «السجل»: صف لكل يوم، وعمود لكل عادة بنفس اسمها: ✓ تم · ½ نسخة مصغرة · ✗ زلّة (لعادات الإقلاع).'],
+      ['3) ورقة «السجل»: صف لكل يوم، وعمود لكل عادة بنفس اسمها: ✓ تم · ½ نسخة مصغرة (أو «ضمن الحد» لعادات الإقلاع) · ✗ زلّة.'],
       ['   اترك الخانة فارغة إن لم تُنجز العادة — أما عادات الإقلاع فالخانة الفارغة تعني يومًا نظيفًا.'],
       ['4) ثم من التطبيق: Excel ← استيراد من Excel.'],
     ];

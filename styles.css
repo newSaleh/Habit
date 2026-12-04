@@ -271,6 +271,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .habit.quit.done .name { color: var(--text); text-decoration: none; }
 .habit.quit.done .emoji { opacity: 1; }
 .habit.quit .check { border-radius: 16px; }
+.habit.quit.limit .check { background: color-mix(in srgb, var(--accent) 55%, var(--surface)); border-color: transparent; }
+.habit.quit.limit .cue { color: var(--accent); }
 .habit.quit.slip .check { border-color: var(--warn); border-style: dashed; }
 .habit.quit.slip .cue { color: var(--warn); }
 .habit.quit.slip .emoji { filter: grayscale(.6); opacity: .75; }
