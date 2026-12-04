@@ -623,13 +623,12 @@
   function renderHabits() {
     const rows = state.habits.map((h, i) => {
       const days = isQuit(h) ? '🛡️ إقلاع' : h.days.length === 7 ? 'يوميًا' : orderedDays().filter((d) => h.days.includes(d)).map((d) => DAY_SHORT[d]).join('، ');
-      return `<div class="manage" data-flip="${h.id}" style="--c:${h.color};--i:${i}">
+      return `<div class="manage" data-act="edit" data-id="${h.id}" role="button" tabindex="0" aria-label="تعديل ${esc(h.name)}" data-flip="${h.id}" style="--c:${h.color};--i:${i}">
         <div class="emoji">${esc(h.emoji)}</div>
         <div class="body"><div class="name">${esc(h.name)}</div><div class="cue">${days}${h.stack ? ` · ${isQuit(h) ? 'البديل' : 'بعد أن'} ${esc(h.stack)}` : ''}</div></div>
-        <div class="acts">
-          <button data-act="up" data-id="${h.id}" aria-label="أعلى" ${i === 0 ? 'disabled style="opacity:.3"' : ''}>${ICON.up}</button>
-          <button data-act="down" data-id="${h.id}" aria-label="أسفل" ${i === state.habits.length - 1 ? 'disabled style="opacity:.3"' : ''}>${ICON.down}</button>
-          <button data-act="edit" data-id="${h.id}" aria-label="تعديل">${ICON.edit}</button>
+        <div class="acts" data-act="none">
+          <button data-act="up" data-id="${h.id}" aria-label="أعلى" ${i === 0 ? 'aria-disabled="true" style="opacity:.3"' : ''}>${ICON.up}</button>
+          <button data-act="down" data-id="${h.id}" aria-label="أسفل" ${i === state.habits.length - 1 ? 'aria-disabled="true" style="opacity:.3"' : ''}>${ICON.down}</button>
           <button data-act="delete" data-id="${h.id}" aria-label="حذف">${ICON.trash}</button>
         </div>
       </div>`;
@@ -1664,6 +1663,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.habit[data-act]')) { e.preventDefault(); toggle(e.target.dataset.id, 'done'); }
+    if (e.key === 'Enter' && e.target.matches?.('.manage[data-act]')) { e.preventDefault(); onAction('edit', e.target, e); }
   });
   $('#file-input').addEventListener('change', (e) => {
     const f = e.target.files[0]; e.target.value = '';

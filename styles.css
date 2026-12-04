@@ -369,6 +369,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 
 /* ============ Habits management ============ */
 .manage { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 8px; background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); }
+.manage { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .18s var(--ease), background-color .18s; }
+.manage:active:not(:has(.acts button:active)) { transform: scale(.98); background: var(--surface-2); }
 .manage .emoji { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; font-size: 20px; background: color-mix(in srgb, var(--c) 16%, var(--surface)); flex: none; }
 .manage .body { flex: 1; min-width: 0; }
 .manage .name { font-weight: 600; font-size: 15px; }
