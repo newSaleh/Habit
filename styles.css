@@ -185,7 +185,19 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .clock svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; }
 
 /* Week strip */
-.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 14px; }
+.week-nav { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
+.wk-label { flex: 1; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.wk-arrow { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--text-2); transition: transform .2s var(--spring), opacity .2s; }
+.wk-arrow:active { transform: scale(.88); background: var(--surface-2); }
+.wk-arrow:disabled { opacity: .25; }
+.wk-arrow svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.wk-today { font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 5px 12px; border-radius: 999px; }
+.wk-today:active { transform: scale(.94); }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 6px; touch-action: pan-y; }
+.week.from-prev { animation: wk-prev .32s var(--ease); }
+.week.from-next { animation: wk-next .32s var(--ease); }
+@keyframes wk-prev { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes wk-next { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 .day {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 10px 0 8px; border-radius: 16px; font-size: 11.5px; color: var(--text-2);

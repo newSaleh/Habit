@@ -88,7 +88,7 @@
     catch { toast('تعذّر الحفظ في المتصفح', 'صدّر نسخة Excel احتياطًا'); }
   }
 
-  const ui = { tab: 'today', date: todayKey(), period: 'week', lastToday: todayKey(), pillOn: null, celebrated: new Set() };
+  const ui = { tab: 'today', date: todayKey(), weekOff: 0, weekAnim: '', period: 'week', lastToday: todayKey(), pillOn: null, celebrated: new Set() };
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ================= منطق العادات ================= */
@@ -208,6 +208,8 @@
     clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
     edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>',
     trash: '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>',
+    chevR: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
+    chevL: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
     up: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
     down: '<svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
     download: '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg>',
@@ -332,15 +334,25 @@
     const copy = heroCopy(done, total, isToday);
     const clock = clockInfo();
 
-    // الأسبوع: آخر 7 أيام
+    // الأسبوع: 7 أيام تنتهي باليوم، ويمكن الرجوع أسبوعًا أسبوعًا
+    const wEnd = addDays(t, -7 * ui.weekOff), wStart = addDays(wEnd, -6);
+    const canPrev = wStart > earliestStart();
+    const wLabel = ui.weekOff === 0 ? 'آخر 7 أيام'
+      : `${fmt(fromKey(wStart), { day: 'numeric', month: 'short' })} – ${fmt(fromKey(wEnd), { day: 'numeric', month: 'short' })}`;
+    const weekNav = `<div class="week-nav">
+        <button class="wk-arrow" data-act="week" data-dir="prev" aria-label="الأسبوع السابق" ${canPrev ? '' : 'disabled'}>${ICON.chevR}</button>
+        <span class="wk-label">${wLabel}</span>
+        ${ui.weekOff > 0 || !isToday ? '<button class="wk-today" data-act="week" data-dir="today">اليوم</button>' : ''}
+        <button class="wk-arrow" data-act="week" data-dir="next" aria-label="الأسبوع التالي" ${ui.weekOff > 0 ? '' : 'disabled'}>${ICON.chevL}</button>
+      </div>`;
     let week = '';
     for (let i = 6; i >= 0; i--) {
-      const dk = addDays(t, -i);
+      const dk = addDays(wEnd, -i);
       const c = dayCounts(dk);
       const p = c.total ? c.done / c.total : (c.extra ? 1 : 0);
       const full = c.total > 0 && c.done >= c.total;
       week += `<button class="day ${dk === k ? 'sel' : ''}" data-act="date" data-date="${dk}" aria-label="${DAY_LONG[dowOf(dk)]}">
-        <span class="dn">${i === 0 ? 'اليوم' : DAY_SHORT[dowOf(dk)]}</span>
+        <span class="dn">${dk === t ? 'اليوم' : DAY_SHORT[dowOf(dk)]}</span>
         <span class="mini-ring ${full ? 'full' : ''}">${ring(p, 'small', `<b class="num">${full ? '✓' : fromKey(dk).getDate()}</b>`)}</span>
       </button>`;
     }
@@ -410,7 +422,8 @@
         </div>
       </section>
 
-      <div class="week">${week}</div>
+      ${weekNav}
+      <div class="week ${ui.weekAnim}" id="week">${week}</div>
       ${banners}
 
       ${open.length ? `<h2 class="h2" data-flip="h-open">${isToday ? 'المتبقي' : 'لم تُنجز'} · <span class="num">${open.length}</span></h2>${list(open)}` : ''}
@@ -1695,10 +1708,43 @@
   }
 
   /* ================= ربط الأحداث ================= */
+  function shiftWeek(dir) {
+    const t = todayKey();
+    if (dir === 'today') { ui.weekOff = 0; ui.weekAnim = ''; ui.date = t; haptic(); return render({ enter: true }); }
+    if (dir === 'prev') {
+      if (addDays(t, -7 * ui.weekOff - 6) <= earliestStart()) return;
+      ui.weekOff++;
+    } else {
+      if (ui.weekOff === 0) return;
+      ui.weekOff--;
+    }
+    // نختار نفس موضع اليوم في الأسبوع الجديد، فتتغير القائمة مع الشريط
+    ui.date = addDays(ui.date, dir === 'prev' ? -7 : 7);
+    if (ui.date > t) ui.date = t;
+    ui.weekAnim = dir === 'prev' ? 'from-prev' : 'from-next';
+    haptic();
+    render();
+    ui.weekAnim = '';
+  }
+  // السحب على شريط الأيام: الأيام الأقدم على اليمين، فالسحب لليسار يكشفها
+  let wkTouch = null;
+  document.addEventListener('touchstart', (e) => {
+    const w = e.target.closest('#week');
+    wkTouch = w && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!wkTouch) return;
+    const dx = e.changedTouches[0].clientX - wkTouch.x, dy = e.changedTouches[0].clientY - wkTouch.y;
+    wkTouch = null;
+    if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    shiftWeek(dx < 0 ? 'prev' : 'next');
+  }, { passive: true });
+
   function onAction(act, el, e) {
     switch (act) {
       case 'toggle': return toggle(el.dataset.id, 'done');
       case 'mini': return toggle(el.closest('.habit').dataset.id, 'mini');
+      case 'week': return shiftWeek(el.dataset.dir);
       case 'date': if (ui.date === el.dataset.date) return; ui.date = el.dataset.date; return render({ enter: true });
       case 'streak': {
         const ps = perfectStreak(), best = bestPerfectStreak();
@@ -1795,7 +1841,7 @@
   setInterval(() => {
     const t = todayKey();
     if (t !== ui.lastToday) {
-      if (ui.date === ui.lastToday) ui.date = t;
+      if (ui.date === ui.lastToday && !ui.weekOff) ui.date = t;
       ui.lastToday = t;
       if ($('#sheet').hidden) render({ enter: true });
       return;
@@ -1804,7 +1850,7 @@
     if (c) { const ci = clockInfo(); c.lastElementChild.textContent = ci.txt; c.classList.toggle('urgent', ci.urgent); }
   }, 30000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && todayKey() !== ui.lastToday) { ui.lastToday = todayKey(); ui.date = ui.lastToday; render({ enter: true }); }
+    if (!document.hidden && todayKey() !== ui.lastToday) { ui.lastToday = todayKey(); ui.date = ui.lastToday; ui.weekOff = 0; render({ enter: true }); }
   });
 
   /* ================= البدء ================= */
