@@ -63,7 +63,7 @@
   }
 
   /* ================= الحالة ================= */
-  const defaultState = () => ({ v: 1, habits: [], log: {}, settings: { weekStart: 6, theme: 'auto', lastExport: null } });
+  const defaultState = () => ({ v: 1, habits: [], log: {}, settings: { weekStart: 6, theme: 'auto', sound: 'on', lastExport: null } });
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(STORE));
@@ -81,7 +81,8 @@
     catch { toast('تعذّر الحفظ في المتصفح', 'صدّر نسخة Excel احتياطًا'); }
   }
 
-  const ui = { tab: 'today', date: todayKey(), period: 'week', lastToday: todayKey() };
+  const ui = { tab: 'today', date: todayKey(), period: 'week', lastToday: todayKey(), pillOn: null, celebrated: new Set() };
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ================= منطق العادات ================= */
   const habitById = (id) => state.habits.find((h) => h.id === id);
@@ -139,12 +140,41 @@
   }
   const earliestStart = () => state.habits.reduce((m, h) => (h.created < m ? h.created : m), todayKey());
 
+  // سلسلة «الأيام الكاملة»: أيام متتالية أُنجزت فيها كل العادات المجدولة.
+  // اليوم الحالي لا يكسرها ما دام لم ينتهِ، وأيام الراحة لا تكسرها.
+  function perfectStreak() {
+    const t = todayKey(), start = earliestStart();
+    let k = t, n = 0;
+    while (k >= start) {
+      const c = dayCounts(k);
+      if (c.total > 0) {
+        if (c.done >= c.total) n++;
+        else if (k !== t) break;
+      }
+      k = addDays(k, -1);
+    }
+    return n;
+  }
+  function bestPerfectStreak() {
+    const t = todayKey();
+    let best = 0, cur = 0;
+    for (let k = earliestStart(); k <= t; k = addDays(k, 1)) {
+      const c = dayCounts(k);
+      if (!c.total) continue;
+      if (c.done >= c.total) { cur++; if (cur > best) best = cur; }
+      else if (k !== t) cur = 0;
+    }
+    return best;
+  }
+
   /* ================= السمة ================= */
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
   function applyTheme() {
     const t = state.settings.theme;
     const dark = t === 'dark' || (t === 'auto' && mq.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const meta = document.getElementById('meta-theme');
+    if (meta) meta.setAttribute('content', dark ? '#0E0F10' : '#F5F4EF');
   }
   mq.addEventListener?.('change', applyTheme);
 
@@ -172,7 +202,7 @@
     return `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">
       <circle class="track" cx="${box / 2}" cy="${box / 2}" r="${r}" fill="none" stroke-width="${sw}"/>
       <circle class="bar" cx="${box / 2}" cy="${box / 2}" r="${r}" fill="none" stroke-width="${sw}" stroke-linecap="round"
-        stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${pct <= 0 ? c.toFixed(2) : off.toFixed(2)}" ${pct <= 0 ? 'opacity="0"' : ''}/>
+        style="--len:${c.toFixed(2)}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${pct <= 0 ? c.toFixed(2) : off.toFixed(2)}" ${pct <= 0 ? 'opacity="0"' : ''}/>
     </svg>${label}`;
   }
 
@@ -186,7 +216,7 @@
         : { title: `فاتك ${countHabits(left)}`, desc: 'يمكنك التسجيل المتأخر إن كنت أنجزتها فعلًا.' };
     }
     if (left === 0) return { title: 'يوم كامل ✨', desc: 'كل عادة أنجزتها اليوم صوتٌ للشخص الذي تريد أن تكونه.' };
-    if (done === 0) return { title: 'ابدأ بالأسهل الآن', desc: 'أول خطوة هي الأصعب، وبعدها يتحرك كل شيء. جرّب النسخة المصغرة إن ضاق وقتك.' };
+    if (done === 0) return { title: 'ابدأ بالأسهل الآن', desc: 'أول خطوة هي الأصعب، وبعدها يتحرك كل شيء.' };
     if (left === 1) return { title: 'عادة واحدة تفصلك عن يوم كامل', desc: 'أنت قريب جدًا — أنهِها الآن قبل أن يسرقك اليوم.' };
     if (left === 2) return { title: 'عادتان فقط وتُكمل يومك', desc: 'الأصعب خلفك، وكل خطوة الآن أسهل من التي قبلها.' };
     if (done / total >= 0.5) return { title: `تجاوزت النصف! باقي ${countHabits(left)}`, desc: 'استمر بنفس الزخم.' };
@@ -199,10 +229,10 @@
     const mins = Math.max(0, Math.round((end - now) / 60000));
     const h = Math.floor(mins / 60), m = mins % 60;
     const txt = h ? `${h}س ${m}د` : `${m} دقيقة`;
-    return { txt: `متبقٍ ${txt} على نهاية اليوم`, urgent: h < 3 };
+    return { txt: `ينتهي اليوم بعد ${txt}`, urgent: h < 3 };
   }
 
-  function habitRow(h, k, isToday) {
+  function habitRow(h, k, isToday, i = 0) {
     const st = statusOf(h, k);
     const streak = currentStreak(h);
     const cueParts = [h.stack ? `بعد أن ${h.stack}` : '', h.cue].filter(Boolean);
@@ -217,7 +247,7 @@
         ? `<button class="chip mini-on" data-act="mini">✓ النسخة المصغرة</button>`
         : `<button class="chip mini-btn" data-act="mini" title="سجّل النسخة المصغرة">⏱ أو فقط: ${esc(h.mini)}</button>`);
     }
-    return `<div class="habit ${st || ''}" data-id="${h.id}" data-act="toggle" style="--c:${h.color}" role="button" tabindex="0"
+    return `<div class="habit ${st || ''}" data-id="${h.id}" data-flip="${h.id}" data-act="toggle" style="--c:${h.color};--i:${i}" role="button" tabindex="0"
         aria-pressed="${!!st}" aria-label="${esc(h.name)}">
       <div class="emoji">${esc(h.emoji)}</div>
       <div class="body">
@@ -275,7 +305,7 @@
         });
         banners += `<div class="banner warn fade-in"><span class="bi">⚠️</span><div>
           <strong>لا تفوّت مرتين</strong>
-          <p>فاتتك أمس: ${missedY.map((h) => esc(h.name)).join('، ')}. تفويت مرة واحدة لا يهدم العادة، لكن لا تجعلها مرتين متتاليتين${twice.length ? ' — وإن ضاق الوقت فالنسخة المصغرة تكفي' : ''}.</p>
+          <p>فاتتك أمس: ${missedY.map((h) => esc(h.name)).join('، ')}. التفويت مرة لا يهدم العادة — ${twice.length ? 'ابدأ اليوم ولو بالنسخة المصغرة.' : 'فقط لا تجعلها مرتين.'}</p>
         </div></div>`;
       }
       const dd = fromKey(t);
@@ -284,12 +314,18 @@
       if (freshWeek || freshMonth) {
         banners += `<div class="banner fresh fade-in"><span class="bi">🌅</span><div>
           <strong>بداية ${freshMonth ? 'شهر' : 'أسبوع'} جديد</strong>
-          <p>البدايات الجديدة تمنحنا دفعة حقيقية للالتزام. اجعل ${freshMonth ? 'هذا الشهر' : 'هذا الأسبوع'} صفحة نظيفة.</p>
+          <p>صفحة نظيفة. اجعل ${freshMonth ? 'هذا الشهر' : 'هذا الأسبوع'} أفضل ما مضى.</p>
         </div></div>`;
       }
     }
 
-    const list = (arr) => `<div class="list">${arr.map((h) => habitRow(h, k, isToday)).join('')}</div>`;
+    let idx = 0;
+    const list = (arr) => `<div class="list">${arr.map((h) => habitRow(h, k, isToday, idx++)).join('')}</div>`;
+    const ps = perfectStreak();
+    const todayC = dayCounts(t);
+    const pillOn = todayC.total > 0 && todayC.done >= todayC.total;
+    let desc = copy.desc;
+    if (isToday && total && done < total && ps > 0) desc = `أكمل يومك لتصبح سلسلتك ${countDays(ps + 1)} 🔥`;
 
     return `
       <header class="top fade-in">
@@ -297,14 +333,17 @@
           <p class="eyebrow">${isToday ? greet : 'تسجيل متأخر'} · ${esc(hijri(d))}</p>
           <h1 class="h1">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
         </div>
-        <button class="icon-btn" data-act="add" aria-label="إضافة عادة">${ICON.plus}</button>
+        <div class="top-actions">
+          <button class="streak-pill ${pillOn ? 'on' : ''}" data-act="streak" aria-label="سلسلة الأيام الكاملة"><span class="fl">🔥</span><span class="num">${ps}</span></button>
+          <button class="icon-btn" data-act="add" aria-label="إضافة عادة">${ICON.plus}</button>
+        </div>
       </header>
 
       <section class="card hero fade-in">
         <div class="ring">${ring(pct, 'big', `<div class="ring-label"><div><div class="ring-big num">${done}/${total}</div><div class="ring-small">${Math.round(pct * 100)}%</div></div></div>`)}</div>
         <div class="hero-text">
           <p class="hero-title">${copy.title}</p>
-          <p class="hero-desc">${copy.desc}</p>
+          <p class="hero-desc">${desc}</p>
           ${isToday && total && done < total ? `<span class="clock ${clock.urgent ? 'urgent' : ''}" id="clock">${ICON.clock}<span>${clock.txt}</span></span>` : ''}
         </div>
       </section>
@@ -312,9 +351,9 @@
       <div class="week">${week}</div>
       ${banners}
 
-      ${open.length ? `<h2 class="h2">${isToday ? 'المتبقي' : 'لم تُنجز'} · <span class="num">${open.length}</span></h2>${list(open)}` : ''}
-      ${closed.length ? `<div class="section-sep">أُنجزت · <span class="num">${closed.length}</span></div>${list(closed)}` : ''}
-      ${extra.length ? `<div class="section-sep">خارج الجدول اليوم · اختياري</div>${list(extra)}` : ''}
+      ${open.length ? `<h2 class="h2" data-flip="h-open">${isToday ? 'المتبقي' : 'لم تُنجز'} · <span class="num">${open.length}</span></h2>${list(open)}` : ''}
+      ${closed.length ? `<div class="section-sep" data-flip="h-done">أُنجزت · <span class="num">${closed.length}</span></div>${list(closed)}` : ''}
+      ${extra.length ? `<div class="section-sep" data-flip="h-extra">خارج الجدول اليوم · اختياري</div>${list(extra)}` : ''}
     `;
   }
 
@@ -334,7 +373,7 @@
         </div>
       </section>
       <h2 class="h2">قوالب جاهزة (يمكنك تعديلها)</h2>
-      <div class="templates">${TEMPLATES.map((t, i) => `<button class="tpl" data-act="tpl" data-i="${i}"><span>${t.emoji}</span><span>${t.name}</span></button>`).join('')}</div>
+      <div class="templates">${TEMPLATES.map((t, i) => `<button class="tpl" style="--i:${i}" data-act="tpl" data-i="${i}"><span>${t.emoji}</span><span>${t.name}</span></button>`).join('')}</div>
     `;
   }
 
@@ -423,7 +462,7 @@
       if (ps.total) {
         const pp = Math.round((ps.done / ps.total) * 100);
         const diff = pct - pp;
-        delta = diff === 0 ? 'مثل الفترة السابقة' : diff > 0 ? `↑ ${diff}% عن الفترة السابقة` : `↓ ${Math.abs(diff)}% عن الفترة السابقة`;
+        delta = diff === 0 ? 'مثل السابقة' : diff > 0 ? `↑ ${diff}% عن السابقة` : `↓ ${Math.abs(diff)}% عن السابقة`;
       }
     }
 
@@ -453,6 +492,12 @@
       </section>`;
     }).join('');
 
+    let fullDays = 0, activeDays = 0;
+    for (let k = from; k <= to; k = addDays(k, 1)) {
+      const c = dayCounts(k);
+      if (!c.total) continue;
+      if (c.done >= c.total) { fullDays++; activeDays++; } else if (k !== todayKey()) activeDays++;
+    }
     const segs = [
       { v: s.done, c: 'var(--accent)' },
       { v: s.pending, c: 'transparent' },
@@ -477,6 +522,11 @@
         <div class="stat"><div class="label">نسبة الإنجاز</div><div class="value num">${pct}%</div><div class="hint">${delta || '&nbsp;'}</div></div>
       </div>
       <div class="split" aria-hidden="true">${segs.map((x) => `<div style="width:${(x.v / Math.max(1, s.total)) * 100}%;background:${x.c}"></div>`).join('')}</div>
+      <div class="perfect">
+        <div><span>أيام كاملة</span><b class="num">${fullDays}<small> / ${activeDays}</small></b></div>
+        <div><span>السلسلة الحالية</span><b class="num">🔥 ${perfectStreak()}</b></div>
+        <div><span>أفضل سلسلة</span><b class="num">${bestPerfectStreak()}</b></div>
+      </div>
 
       <section class="card chart-card fade-in" style="margin-top:14px">
         <div class="chart-head"><h3>${bs.length && bs[0].from !== bs[0].to ? 'الإنجاز الأسبوعي' : 'الإنجاز اليومي'}</h3>
@@ -495,7 +545,7 @@
   function renderHabits() {
     const rows = state.habits.map((h, i) => {
       const days = h.days.length === 7 ? 'يوميًا' : orderedDays().filter((d) => h.days.includes(d)).map((d) => DAY_SHORT[d]).join('، ');
-      return `<div class="manage" style="--c:${h.color}">
+      return `<div class="manage" data-flip="${h.id}" style="--c:${h.color};--i:${i}">
         <div class="emoji">${esc(h.emoji)}</div>
         <div class="body"><div class="name">${esc(h.name)}</div><div class="cue">${days}${h.stack ? ` · بعد أن ${esc(h.stack)}` : ''}</div></div>
         <div class="acts">
@@ -515,7 +565,7 @@
       ${state.habits.length ? `<div class="list">${rows}</div>` : ''}
       <button class="btn accent block" data-act="add" style="margin-top:14px">${ICON.plus} عادة جديدة</button>
       ${unused.length ? `<h2 class="h2">أو ابدأ من قالب</h2>
-        <div class="templates">${unused.map(({ t, i }) => `<button class="tpl" data-act="tpl" data-i="${i}"><span>${t.emoji}</span><span>${t.name}</span></button>`).join('')}</div>` : ''}
+        <div class="templates">${unused.map(({ t, i }, n) => `<button class="tpl" style="--i:${n + state.habits.length}" data-act="tpl" data-i="${i}"><span>${t.emoji}</span><span>${t.name}</span></button>`).join('')}</div>` : ''}
     `;
   }
 
@@ -558,6 +608,7 @@
       <div class="group">
         <div class="setting"><span>بداية الأسبوع</span>${seg('weekStart', [[6, 'السبت'], [0, 'الأحد'], [1, 'الاثنين']])}</div>
         <div class="setting"><span>المظهر</span>${seg('theme', [['auto', 'تلقائي'], ['light', 'فاتح'], ['dark', 'داكن']])}</div>
+        <div class="setting"><span>أصوات الإنجاز</span>${seg('sound', [['on', 'تشغيل'], ['off', 'إيقاف']])}</div>
       </div>
 
       <h2 class="h2">العلم وراء التطبيق</h2>
@@ -570,18 +621,53 @@
   }
 
   /* ================= التوجيه ================= */
-  function render() {
+  function render({ enter = false, flip = false } = {}) {
     const view = $('#view');
     const map = { today: renderToday, progress: renderProgress, habits: renderHabits, more: renderMore };
+    const before = flip && !reducedMotion() ? snapshot() : null;
+    view.classList.remove('enter');
     view.innerHTML = (map[ui.tab] || renderToday)();
+    if (enter) { void view.offsetWidth; view.classList.add('enter'); }
+    if (before) playFlip(before);
     $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === ui.tab));
+    const pill = $('.streak-pill');
+    if (pill) {
+      const on = pill.classList.contains('on');
+      if (on && ui.pillOn === false) pill.classList.add('lit');
+      ui.pillOn = on;
+    }
+    updateBadge();
+  }
+  function snapshot() {
+    const m = new Map();
+    $$('#view [data-flip]').forEach((el) => m.set(el.dataset.flip, el.getBoundingClientRect()));
+    return m;
+  }
+  function playFlip(before) {
+    $$('#view [data-flip]').forEach((el) => {
+      const b = before.get(el.dataset.flip);
+      if (!b) { el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'ease-out' }); return; }
+      const a = el.getBoundingClientRect();
+      const dy = b.top - a.top;
+      if (Math.abs(dy) < 1) return;
+      el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.2,.85,.25,1)' });
+    });
+  }
+  function updateBadge() {
+    const c = dayCounts(todayKey());
+    const left = Math.max(0, c.total - c.done);
+    document.title = left && state.habits.length ? `(${left}) عادة` : 'عادة — متابعة العادات';
+    try {
+      if ('setAppBadge' in navigator) (left ? navigator.setAppBadge(left) : navigator.clearAppBadge()).catch(() => {});
+    } catch { /* غير مدعوم */ }
   }
   function go(tab) {
+    const same = ui.tab === tab;
     ui.tab = tab;
     if (tab === 'today') ui.date = todayKey();
     history.replaceState(null, '', '#' + tab);
-    render();
-    window.scrollTo({ top: 0 });
+    render({ enter: !same });
+    window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'auto' });
   }
 
   /* ================= التفاعل ================= */
@@ -589,50 +675,97 @@
   function toggle(id, mode) {
     const h = habitById(id); if (!h) return;
     const k = ui.date;
+    if (k > todayKey()) return;
     const prev = statusOf(h, k);
-    let next;
-    if (mode === 'mini') next = prev === 'mini' ? null : 'mini';
-    else next = prev ? null : 'done';
+    const next = mode === 'mini' ? (prev === 'mini' ? null : 'mini') : (prev ? null : 'done');
     const beforeDay = dayCounts(k);
     setStatus(h, k, next);
+    haptic();
 
     const row = $(`.habit[data-id="${id}"]`);
     if (row) {
       row.classList.remove('done', 'mini', 'pop');
-      if (next) { row.classList.add(next); void row.offsetWidth; row.classList.add('pop'); }
+      row.setAttribute('aria-pressed', String(!!next));
+      if (next) {
+        row.classList.add(next); void row.offsetWidth; row.classList.add('pop');
+        const c = row.querySelector('.check').getBoundingClientRect();
+        burst(c.left + c.width / 2, c.top + c.height / 2, h.color);
+      }
     }
-    if (next) {
-      navigator.vibrate?.(next === 'done' ? 12 : 8);
-      celebrate(h, k, next, beforeDay);
-    }
+    liveRings(k);
+    if (next) celebrate(h, k, next, beforeDay);
+    updateBadge();
     clearTimeout(reorderTimer);
-    reorderTimer = setTimeout(render, next ? 650 : 0);
+    reorderTimer = setTimeout(() => { if (ui.tab === 'today') render({ flip: true }); }, next ? 720 : 260);
+  }
+
+  // تحديث الحلقات فورًا (بحركة) قبل إعادة الرسم
+  function liveRings(k) {
+    const c = dayCounts(k);
+    const pct = c.total ? c.done / c.total : 0;
+    const setBar = (bar) => {
+      if (!bar) return;
+      const C = parseFloat(bar.getAttribute('stroke-dasharray'));
+      bar.setAttribute('opacity', pct > 0 ? '1' : '0');
+      bar.style.strokeDashoffset = (C * (1 - pct)).toFixed(2);
+    };
+    setBar($('.hero .ring .bar'));
+    setBar($(`.day[data-date="${k}"] .mini-ring .bar`));
+    const big = $('.hero .ring-big'); if (big) big.textContent = `${c.done}/${c.total}`;
+    const small = $('.hero .ring-small'); if (small) small.textContent = `${Math.round(pct * 100)}%`;
   }
 
   function celebrate(h, k, st, beforeDay) {
     const after = dayCounts(k);
     const isToday = k === todayKey();
+    const completedDay = after.total > 0 && after.done === after.total && beforeDay.done < beforeDay.total;
+    if (completedDay) {
+      tone(0, true);
+      haptic(true);
+      confetti(isToday ? 200 : 90);
+      if (isToday && !ui.celebrated.has(k)) { ui.celebrated.add(k); setTimeout(showDayComplete, 420); }
+      else toast(isToday ? 'يوم كامل! 🎉' : 'اكتمل ذلك اليوم ✓');
+      return;
+    }
+    tone(Math.max(0, after.done - 1));
     const streak = currentStreak(h);
     const tot = totalDone(h);
-    const completedDay = after.total > 0 && after.done === after.total && beforeDay.done < beforeDay.total;
-    const identityLine = h.identity ? `+1 صوت لكونك شخصًا ${h.identity}` : '';
-
     if (tot === AUTOMATICITY_DAYS) {
-      confetti(220);
+      confetti(200);
       return toast(`🎓 ${AUTOMATICITY_DAYS} مرة من «${h.name}»!`, 'وصلت إلى متوسط الوقت اللازم لتصبح العادة تلقائية');
     }
     if (isToday && MILESTONES.includes(streak)) {
-      confetti(160);
+      confetti(140);
       return toast(`🔥 ${countDays(streak)} متتالية في «${h.name}»!`, 'سلسلة تستحق الحماية — لا تكسرها');
     }
-    if (completedDay) {
-      confetti(isToday ? 180 : 80);
-      return toast(isToday ? 'يوم كامل! 🎉' : 'اكتمل ذلك اليوم ✓', isToday ? 'أنجزت كل عاداتك لهذا اليوم' : '');
-    }
-    if (st === 'mini') return toast('النسخة المصغرة تُحسب ✓', 'الأهم ألا تنقطع السلسلة');
+    if (st === 'mini') return toast('النسخة المصغرة تُحسب ✓', 'الأهم ألّا تنقطع السلسلة');
     const left = after.total - after.done;
-    const sub = identityLine || (left > 0 && isToday ? `باقي ${countHabits(left)} ليكتمل يومك` : '');
+    const sub = left > 0 && isToday
+      ? (left === 1 ? 'باقي عادة واحدة ليكتمل يومك!' : `باقي ${countHabits(left)} ليكتمل يومك`)
+      : (h.identity ? `+1 صوت لكونك شخصًا ${h.identity}` : '');
     toast(pick(PRAISE), sub);
+  }
+
+  function showDayComplete() {
+    const ps = perfectStreak();
+    const best = bestPerfectStreak();
+    const caption = ps === 1 ? 'بداية سلسلة أيامك الكاملة'
+      : ps === 2 ? 'يومان كاملان متتاليان'
+      : ps <= 10 ? 'أيام كاملة متتالية' : 'يومًا كاملًا متتاليًا';
+    const el = document.createElement('div');
+    el.className = 'celebrate';
+    el.setAttribute('role', 'dialog');
+    el.innerHTML = `<div class="celebrate-card">
+      <div class="cel-ring">${ring(1, 'big')}<span>${ICON.check}</span></div>
+      <h2>يوم كامل!</h2>
+      <p>أنجزت كل عاداتك اليوم. هكذا يُصنع التغيير — يومًا بعد يوم.</p>
+      <div class="cel-streak"><b class="num">🔥 ${ps}</b><span>${caption}</span>${best > ps ? `<small>أفضل سلسلة لك: ${countDays(best)}</small>` : ps > 1 ? '<small>هذه أفضل سلسلة لك حتى الآن ✨</small>' : ''}</div>
+      <button class="btn accent block">رائع</button>
+    </div>`;
+    document.body.appendChild(el);
+    const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); };
+    el.addEventListener('click', close);
+    setTimeout(() => el.querySelector('.btn')?.focus(), 50);
   }
 
   let toastTimer;
@@ -645,48 +778,153 @@
     toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
   }
 
-  /* ================= احتفال (confetti) ================= */
-  function confetti(n = 150) {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  /* ================= الاهتزاز والصوت ================= */
+  function haptic(strong = false) {
+    try {
+      if (navigator.vibrate) { navigator.vibrate(strong ? [12, 60, 18] : 10); return; }
+      // Safari على iPhone: النقر على مفتاح switch يُصدر اهتزازًا خفيفًا
+      const l = document.createElement('label');
+      l.setAttribute('aria-hidden', 'true'); l.style.display = 'none';
+      const i = document.createElement('input');
+      i.type = 'checkbox'; i.setAttribute('switch', '');
+      l.appendChild(i); document.head.appendChild(l);
+      l.click(); l.remove();
+    } catch { /* غير مدعوم */ }
+  }
+
+  let actx = null;
+  function tone(step = 0, chord = false) {
+    if (state.settings.sound === 'off') return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+      const notes = chord ? [0, 4, 7, 12, 16] : [SCALE[Math.min(step, SCALE.length - 1)]];
+      const base = 523.25; // C5
+      const master = actx.createGain();
+      master.gain.value = 0.22;
+      master.connect(actx.destination);
+      notes.forEach((n, i) => {
+        const t = actx.currentTime + 0.005 + i * (chord ? 0.075 : 0);
+        const f = base * Math.pow(2, n / 12);
+        const g = actx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(chord ? 0.5 : 0.7, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + (chord ? 0.9 : 0.45));
+        g.connect(master);
+        const o1 = actx.createOscillator(); o1.type = 'sine'; o1.frequency.setValueAtTime(f, t);
+        const o2 = actx.createOscillator(); o2.type = 'triangle'; o2.frequency.setValueAtTime(f * 2, t);
+        const g2 = actx.createGain(); g2.gain.value = 0.12;
+        o1.connect(g); o2.connect(g2); g2.connect(g);
+        o1.start(t); o2.start(t); o1.stop(t + 1); o2.stop(t + 1);
+      });
+    } catch { /* غير مدعوم */ }
+  }
+
+  /* ================= المؤثرات (جزيئات) ================= */
+  const FX = { ps: [], running: false, ctx: null };
+  function fxStart() {
     const cv = $('#confetti');
-    const ctx = cv.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
-    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
-    ctx.scale(dpr, dpr);
-    const cols = ['#1F8A5B', '#2F6FDE', '#E07A2E', '#D9467E', '#C9951A', '#7C5CE0', '#12949B'];
-    const ps = Array.from({ length: n }, () => ({
-      x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.38,
-      vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 14 - 4,
-      r: Math.random() * 6 + 4, a: Math.random() * Math.PI, va: (Math.random() - 0.5) * 0.3,
-      c: pick(cols), life: 0,
-    }));
-    const t0 = performance.now();
-    (function frame(t) {
-      const el = t - t0;
+    if (cv.width !== Math.round(innerWidth * dpr) || cv.height !== Math.round(innerHeight * dpr)) {
+      cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+    }
+    FX.ctx = FX.ctx || cv.getContext('2d');
+    FX.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (FX.running) return;
+    FX.running = true;
+    let last = performance.now();
+    const frame = (now) => {
+      const dt = Math.min(2.5, (now - last) / 16.67); last = now;
+      const ctx = FX.ctx;
       ctx.clearRect(0, 0, innerWidth, innerHeight);
-      for (const p of ps) {
-        p.vy += 0.38; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va;
-        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
-        ctx.globalAlpha = Math.max(0, 1 - el / 2200);
-        ctx.fillStyle = p.c; ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2);
-        ctx.restore();
+      FX.ps = FX.ps.filter((p) => (p.life += dt) < p.max);
+      for (const p of FX.ps) {
+        p.vy += p.g * dt;
+        const d = Math.pow(p.drag, dt); p.vx *= d; p.vy *= d;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.va * dt;
+        const k = 1 - p.life / p.max;
+        ctx.globalAlpha = Math.min(1, k * 1.6);
+        ctx.fillStyle = p.c;
+        if (p.dot) { ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.35 + 0.65 * k), 0, 6.2832); ctx.fill(); }
+        else { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); ctx.restore(); }
       }
-      if (el < 2200) requestAnimationFrame(frame);
-      else ctx.clearRect(0, 0, innerWidth, innerHeight);
-    })(t0);
+      ctx.globalAlpha = 1;
+      if (FX.ps.length) requestAnimationFrame(frame);
+      else { FX.running = false; ctx.clearRect(0, 0, innerWidth, innerHeight); }
+    };
+    requestAnimationFrame(frame);
+  }
+  function burst(x, y, color) {
+    if (reducedMotion()) return;
+    const n = 14;
+    for (let i = 0; i < n; i++) {
+      const ang = (i / n) * Math.PI * 2 + Math.random() * 0.35;
+      const sp = 3.2 + Math.random() * 3;
+      FX.ps.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, g: 0.05, drag: 0.88, r: 2 + Math.random() * 2.2, a: 0, va: 0, c: i % 4 === 0 ? '#FFC94D' : color, dot: true, life: 0, max: 28 + Math.random() * 10 });
+    }
+    fxStart();
+  }
+  function confetti(n = 150) {
+    if (reducedMotion()) return;
+    const cols = ['#1F8A5B', '#3CCB86', '#2F6FDE', '#E07A2E', '#D9467E', '#FFC94D', '#7C5CE0', '#12949B'];
+    for (let i = 0; i < n; i++) {
+      FX.ps.push({
+        x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.4,
+        vx: (Math.random() - 0.5) * 15, vy: -Math.random() * 15 - 4, g: 0.36, drag: 0.985,
+        r: Math.random() * 6 + 4, a: Math.random() * Math.PI, va: (Math.random() - 0.5) * 0.3,
+        c: pick(cols), dot: false, life: 0, max: 120 + Math.random() * 30,
+      });
+    }
+    fxStart();
   }
 
   /* ================= النوافذ المنبثقة ================= */
+  let sheetTimer = null;
   function openSheet(html) {
+    clearTimeout(sheetTimer);
+    const sh = $('#sheet'), panel = $('.sheet-panel');
+    sh.classList.remove('closing');
+    panel.style.transform = ''; panel.style.transition = '';
     $('#sheet-body').innerHTML = html;
-    $('#sheet').hidden = false;
+    sh.hidden = false;
+    panel.scrollTop = 0;
     document.body.style.overflow = 'hidden';
   }
   function closeSheet() {
-    $('#sheet').hidden = true;
-    $('#sheet-body').innerHTML = '';
-    document.body.style.overflow = '';
+    const sh = $('#sheet');
+    if (sh.hidden || sh.classList.contains('closing')) return;
+    document.activeElement?.blur?.();
+    sh.classList.add('closing');
+    sheetTimer = setTimeout(() => {
+      sh.hidden = true; sh.classList.remove('closing');
+      $('.sheet-panel').style.transform = '';
+      $('#sheet-body').innerHTML = '';
+      document.body.style.overflow = '';
+    }, reducedMotion() ? 0 : 240);
   }
+  // اسحب للأسفل للإغلاق
+  (() => {
+    const panel = $('.sheet-panel');
+    let y0 = null, dy = 0, drag = false;
+    panel.addEventListener('touchstart', (e) => {
+      y0 = panel.scrollTop <= 0 && !e.target.closest('input, textarea') ? e.touches[0].clientY : null; dy = 0; drag = false;
+    }, { passive: true });
+    panel.addEventListener('touchmove', (e) => {
+      if (y0 == null) return;
+      dy = e.touches[0].clientY - y0;
+      if (!drag && dy < 0) { y0 = null; return; }
+      if (dy > 8) drag = true;
+      if (drag) { e.preventDefault(); panel.style.transition = 'none'; panel.style.transform = `translateY(${Math.max(0, dy - 8)}px)`; }
+    }, { passive: false });
+    panel.addEventListener('touchend', () => {
+      if (drag) {
+        panel.style.transition = '';
+        if (dy > 110) closeSheet(); else panel.style.transform = '';
+      }
+      y0 = null; drag = false;
+    });
+  })();
 
   function confirmSheet({ title, text, ok, danger = false, onOk, extra = '' }) {
     openSheet(`<div class="form">
@@ -707,50 +945,46 @@
     };
     draft = { ...base, ...(tpl || {}), days: [...(tpl?.days || base.days)] };
     const isEdit = !!h;
+    const hasMore = !!(draft.cue || draft.mini || draft.identity);
     openSheet(`<form class="form" id="habit-form" autocomplete="off">
       <h2>${isEdit ? 'تعديل العادة' : 'عادة جديدة'}</h2>
-      <p class="lead">كلما كانت خطتك أوضح، كان التنفيذ أسهل.</p>
 
-      <div class="field">
-        <label for="f-name">ما العادة؟</label>
-        <input class="input" id="f-name" maxlength="60" required placeholder="مثال: القراءة" value="${esc(draft.name)}" />
+      <div class="name-row">
+        <span class="name-emoji" id="f-preview" style="--c:${draft.color}">${esc(draft.emoji)}</span>
+        <input class="input" id="f-name" maxlength="60" required placeholder="ما العادة؟ مثل: القراءة" value="${esc(draft.name)}" enterkeyhint="done" />
       </div>
 
-      <div class="field"><label>الرمز</label>
-        <div class="emojis">${EMOJIS.map((e) => `<button type="button" data-emoji="${e}" class="${e === draft.emoji ? 'on' : ''}">${e}</button>`).join('')}</div>
-      </div>
-
-      <div class="field"><label>اللون</label>
-        <div class="colors">${COLORS.map((c) => `<button type="button" data-color="${c}" style="--c:${c}" class="${c === draft.color ? 'on' : ''}" aria-label="لون"></button>`).join('')}</div>
-      </div>
+      <div class="emojis" role="listbox" aria-label="الرمز">${EMOJIS.map((e) => `<button type="button" data-emoji="${e}" class="${e === draft.emoji ? 'on' : ''}">${e}</button>`).join('')}</div>
+      <div class="colors" aria-label="اللون">${COLORS.map((c) => `<button type="button" data-color="${c}" style="--c:${c}" class="${c === draft.color ? 'on' : ''}" aria-label="لون"></button>`).join('')}</div>
 
       <div class="field"><label>الأيام</label>
         <div class="days">${orderedDays().map((d) => `<button type="button" data-day="${d}" class="${draft.days.includes(d) ? 'on' : ''}" title="${DAY_LONG[d]}">${DAY_LETTER[d]}</button>`).join('')}</div>
       </div>
 
       <div class="field">
-        <label for="f-stack">متى؟ اربطها بشيء تفعله أصلًا</label>
-        <div class="input-prefix"><span>بعد أن</span><input class="input" id="f-stack" maxlength="80" placeholder="أصلّي الفجر / أشرب القهوة" value="${esc(draft.stack)}" /></div>
-        <p class="why">العادة الجديدة تثبت أسرع حين ترتبط بإشارة ثابتة في يومك.</p>
+        <label for="f-stack">متى؟ اربطها بشيء تفعله كل يوم</label>
+        <div class="input-prefix"><span>بعد أن</span><input class="input" id="f-stack" maxlength="80" placeholder="أصلّي الفجر" value="${esc(draft.stack)}" enterkeyhint="done" /></div>
+        <p class="why">ربط العادة بإشارة ثابتة في يومك من أقوى طرق تثبيتها.</p>
       </div>
 
-      <div class="field">
-        <label for="f-cue">أين وفي أي وقت؟</label>
-        <input class="input" id="f-cue" maxlength="80" placeholder="في غرفة المعيشة، 7:00 صباحًا" value="${esc(draft.cue)}" />
-        <p class="why">تحديد «متى وأين» (نية التنفيذ) من أقوى الأساليب المثبتة لتحويل النية إلى فعل.</p>
-      </div>
-
-      <div class="field">
-        <label for="f-mini">النسخة المصغرة (لا تتجاوز دقيقتين)</label>
-        <input class="input" id="f-mini" maxlength="60" placeholder="اقرأ صفحة واحدة" value="${esc(draft.mini)}" />
-        <p class="why">للأيام الصعبة: إنجاز النسخة الصغيرة يحمي السلسلة ويُبقي العادة حيّة.</p>
-      </div>
-
-      <div class="field">
-        <label for="f-id">من تريد أن تكون؟</label>
-        <div class="input-prefix"><span>أنا شخص</span><input class="input" id="f-id" maxlength="60" placeholder="يقرأ كل يوم" value="${esc(draft.identity)}" /></div>
-        <p class="why">كل مرة تنجز فيها العادة هي «صوت» لهذه الهوية.</p>
-      </div>
+      <details class="more-fields" ${hasMore ? 'open' : ''}>
+        <summary>اجعل الالتزام أسهل <small>اختياري</small></summary>
+        <div class="field">
+          <label for="f-cue">أين وفي أي وقت؟</label>
+          <input class="input" id="f-cue" maxlength="80" placeholder="في غرفة المعيشة، 7:00 صباحًا" value="${esc(draft.cue)}" enterkeyhint="done" />
+          <p class="why">تحديد «متى وأين» يحوّل النية إلى فعل.</p>
+        </div>
+        <div class="field">
+          <label for="f-mini">النسخة المصغرة للأيام الصعبة</label>
+          <input class="input" id="f-mini" maxlength="60" placeholder="اقرأ صفحة واحدة" value="${esc(draft.mini)}" enterkeyhint="done" />
+          <p class="why">دقيقتان فقط — تحمي سلسلتك حين يضيق الوقت.</p>
+        </div>
+        <div class="field">
+          <label for="f-id">من تريد أن تكون؟</label>
+          <div class="input-prefix"><span>أنا شخص</span><input class="input" id="f-id" maxlength="60" placeholder="يقرأ كل يوم" value="${esc(draft.identity)}" enterkeyhint="done" /></div>
+          <p class="why">كل إنجاز «صوت» لهذه الهوية.</p>
+        </div>
+      </details>
 
       <div class="form-actions">
         <button type="submit" class="btn accent">${isEdit ? 'حفظ' : 'إضافة العادة'}</button>
@@ -761,8 +995,14 @@
     const form = $('#habit-form');
     form.addEventListener('click', (e) => {
       const b = e.target.closest('button[type="button"]'); if (!b) return;
-      if (b.dataset.emoji) { draft.emoji = b.dataset.emoji; $$('[data-emoji]', form).forEach((x) => x.classList.toggle('on', x === b)); }
-      if (b.dataset.color) { draft.color = b.dataset.color; $$('[data-color]', form).forEach((x) => x.classList.toggle('on', x === b)); }
+      if (b.dataset.emoji) {
+        draft.emoji = b.dataset.emoji; $('#f-preview').textContent = draft.emoji;
+        $$('[data-emoji]', form).forEach((x) => x.classList.toggle('on', x === b));
+      }
+      if (b.dataset.color) {
+        draft.color = b.dataset.color; $('#f-preview').style.setProperty('--c', draft.color);
+        $$('[data-color]', form).forEach((x) => x.classList.toggle('on', x === b));
+      }
       if (b.dataset.day) {
         const d = Number(b.dataset.day);
         draft.days = draft.days.includes(d) ? draft.days.filter((x) => x !== d) : [...draft.days, d].sort();
@@ -788,9 +1028,8 @@
         state.habits.push({ id: uid(), created: todayKey(), ...data });
         toast('أُضيفت العادة 🌱', data.stack ? `تذكّر: بعد أن ${data.stack}` : 'ابدأ بها اليوم');
       }
-      save(); closeSheet(); render();
+      save(); closeSheet(); render({ flip: true });
     });
-    if (!isEdit && !tpl) setTimeout(() => $('#f-name')?.focus(), 350);
   }
 
   /* ================= Excel ================= */
@@ -1122,7 +1361,15 @@
     switch (act) {
       case 'toggle': return toggle(el.dataset.id, 'done');
       case 'mini': return toggle(el.closest('.habit').dataset.id, 'mini');
-      case 'date': ui.date = el.dataset.date; return render();
+      case 'date': if (ui.date === el.dataset.date) return; ui.date = el.dataset.date; return render({ enter: true });
+      case 'streak': {
+        const ps = perfectStreak(), best = bestPerfectStreak();
+        const c = dayCounts(todayKey());
+        const on = c.total > 0 && c.done >= c.total;
+        haptic();
+        return toast(ps ? `🔥 ${countDays(ps)} كاملة متتالية` : 'لا سلسلة بعد — ابدأها اليوم',
+          on ? `أفضل سلسلة لك: ${countDays(best)}` : 'أكمل كل عادات اليوم ليشتعل اللهب ويكبر الرقم');
+      }
       case 'add': return openForm(null);
       case 'tpl': return openForm(null, TEMPLATES[Number(el.dataset.i)]);
       case 'edit': return openForm(habitById(el.dataset.id));
@@ -1134,7 +1381,7 @@
           onOk: () => {
             state.habits = state.habits.filter((x) => x.id !== h.id);
             for (const k in state.log) { delete state.log[k][h.id]; if (!Object.keys(state.log[k]).length) delete state.log[k]; }
-            save(); render(); toast('حُذفت العادة');
+            save(); render({ flip: true }); toast('حُذفت العادة');
           },
         });
       }
@@ -1143,7 +1390,7 @@
         const j = act === 'up' ? i - 1 : i + 1;
         if (j < 0 || j >= state.habits.length) return;
         [state.habits[i], state.habits[j]] = [state.habits[j], state.habits[i]];
-        save(); return render();
+        save(); return render({ flip: true });
       }
       case 'period': ui.period = el.dataset.p; return render();
       case 'export': return exportExcel();
@@ -1154,6 +1401,8 @@
         if (k === 'weekStart') v = Number(v);
         state.settings[k] = v; save();
         if (k === 'theme') applyTheme();
+        if (k === 'sound' && v === 'on') tone(2);
+        haptic();
         return render();
       }
       case 'reset': {
@@ -1205,21 +1454,21 @@
     if (t !== ui.lastToday) {
       if (ui.date === ui.lastToday) ui.date = t;
       ui.lastToday = t;
-      if ($('#sheet').hidden) render();
+      if ($('#sheet').hidden) render({ enter: true });
       return;
     }
     const c = $('#clock');
     if (c) { const ci = clockInfo(); c.lastElementChild.textContent = ci.txt; c.classList.toggle('urgent', ci.urgent); }
   }, 30000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && todayKey() !== ui.lastToday) { ui.lastToday = todayKey(); ui.date = ui.lastToday; render(); }
+    if (!document.hidden && todayKey() !== ui.lastToday) { ui.lastToday = todayKey(); ui.date = ui.lastToday; render({ enter: true }); }
   });
 
   /* ================= البدء ================= */
   applyTheme();
   const initial = location.hash.slice(1);
   ui.tab = ['today', 'progress', 'habits', 'more'].includes(initial) ? initial : 'today';
-  render();
+  render({ enter: true });
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
