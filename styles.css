@@ -49,6 +49,29 @@
   color-scheme: dark;
 }
 
+:root[data-theme="dim"] {
+  --bg: #1F2125;
+  --surface: #2B2E33;
+  --surface-2: #363940;
+  --line: #3E4249;
+  --text: #F7F7F5;
+  --text-2: #CFD1D6;
+  --text-3: #A3A7AE;
+  --accent: #45CF91;
+  --accent-2: #8AF7C3;
+  --accent-soft: #22402F;
+  --accent-ink: #08130D;
+  --warn: #FF9F66;
+  --warn-soft: #452A18;
+  --missed: #50545C;
+  --heat-0: #363940;
+  --heat-1: #275C3F;
+  --heat-2: #33A56E;
+  --heat-3: #5BE0A2;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .22), 0 6px 20px rgba(0, 0, 0, .16);
+  color-scheme: dark;
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; padding: 0; }
@@ -127,6 +150,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .streak-pill .fl { font-size: 17px; filter: grayscale(1); opacity: .45; transition: filter .5s, opacity .5s, transform .5s var(--spring); }
 .streak-pill.on { color: #C2410C; background: #FFF1E6; }
 :root[data-theme="dark"] .streak-pill.on { color: #FDBA74; background: #33210F; }
+:root[data-theme="dim"] .streak-pill.on, :root[data-theme="dim"] .chip.flame { color: #FFC48A; background: #4A3018; }
 .streak-pill.on .fl { filter: none; opacity: 1; }
 .streak-pill.lit { animation: lit .8s var(--spring); }
 .streak-pill.lit .fl { animation: flame 1s ease-out; }
@@ -145,7 +169,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .ring .bar { stroke: url(#ringGrad); transition: stroke-dashoffset .8s var(--ease); }
 .g0 { stop-color: var(--accent-2); }
 .g1 { stop-color: var(--accent); }
-:root[data-theme="dark"] .hero .ring svg { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 35%, transparent)); }
+:root[data-theme="dark"] .hero .ring svg, :root[data-theme="dim"] .hero .ring svg { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 35%, transparent)); }
 .ring-label { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
 .ring-big { font-size: 30px; font-weight: 700; line-height: 1; }
 .ring-small { font-size: 12px; color: var(--text-2); margin-top: 4px; }
@@ -445,7 +469,7 @@ details.more-fields .field .input, details.more-fields .input-prefix { backgroun
 .setting { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; }
 .setting + .setting { border-top: 1px solid var(--line); }
 .setting span { font-size: 14.5px; font-weight: 500; }
-.setting .seg { min-width: 190px; }
+.setting .seg { min-width: 220px; }
 .setting .seg button { height: 32px; font-size: 12.5px; }
 
 .science { display: flex; flex-direction: column; gap: 10px; }

@@ -188,13 +188,16 @@
 
   /* ================= السمة ================= */
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const THEME_BG = { light: '#F5F4EF', dim: '#1F2125', dark: '#0E0F10' };
   function applyTheme() {
     const t = state.settings.theme;
-    const dark = t === 'dark' || (t === 'auto' && mq.matches);
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    // «تلقائي» يتبع الجوال: نهارًا فاتح، وليلًا الليلي الواضح
+    const mode = t === 'auto' ? (mq.matches ? 'dim' : 'light') : (THEME_BG[t] ? t : 'light');
+    document.documentElement.dataset.theme = mode;
     const meta = document.getElementById('meta-theme');
-    if (meta) meta.setAttribute('content', dark ? '#0E0F10' : '#F5F4EF');
+    if (meta) meta.setAttribute('content', THEME_BG[mode]);
   }
+
   mq.addEventListener?.('change', applyTheme);
 
   /* ================= مكونات صغيرة ================= */
@@ -683,7 +686,7 @@
       <h2 class="h2">الإعدادات</h2>
       <div class="group">
         <div class="setting"><span>بداية الأسبوع</span>${seg('weekStart', [[6, 'السبت'], [0, 'الأحد'], [1, 'الاثنين']])}</div>
-        <div class="setting"><span>المظهر</span>${seg('theme', [['auto', 'تلقائي'], ['light', 'فاتح'], ['dark', 'داكن']])}</div>
+        <div class="setting"><span>المظهر</span>${seg('theme', [['auto', 'تلقائي'], ['light', 'فاتح'], ['dim', 'ليلي'], ['dark', 'داكن']])}</div>
         <div class="setting"><span>تذكير النسخة الاحتياطية</span>${seg('backupEvery', [[3, 'كل 3 أيام'], [7, 'أسبوعيًا'], [0, 'إيقاف']])}</div>
         <div class="setting"><span>أصوات الإنجاز</span>${seg('sound', [['on', 'تشغيل'], ['off', 'إيقاف']])}</div>
       </div>
