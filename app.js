@@ -69,7 +69,7 @@
   }
 
   /* ================= الحالة ================= */
-  const defaultState = () => ({ v: 1, habits: [], log: {}, settings: { weekStart: 6, theme: 'auto', sound: 'on', backupEvery: 3, lastExport: null, snoozeUntil: null } });
+  const defaultState = () => ({ v: 1, habits: [], log: {}, settings: { weekStart: 6, theme: 'auto', sound: 'on', backupEvery: 3, lastExport: null, snoozeUntil: null, saveMode: 'share', shortcutName: 'حفظ عادة' } });
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(STORE));
@@ -210,6 +210,7 @@
     up: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
     down: '<svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
     download: '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg>',
+    cloud: '<svg viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/><path d="M12 10.5v5.5m0 0l-2.4-2.4m2.4 2.4l2.4-2.4"/></svg>',
     upload: '<svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4l4 4M5 19h14"/></svg>',
     sheet: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 4v16"/></svg>',
     reset: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg>',
@@ -356,7 +357,7 @@
         banners += `<div class="banner backup fade-in"><span class="bi">💾</span><div>
           <strong>حان وقت النسخة الاحتياطية</strong>
           <p>${bk.never ? 'لم تصدّر نسخة من بياناتك بعد.' : `آخر نسخة قبل ${countDays(bk.since)}.`} ثوانٍ وتكون بياناتك في أمان.</p>
-          <div class="banner-acts"><button class="btn accent sm" data-act="export">${ICON.download} تصدير الآن</button><button class="btn ghost sm" data-act="snooze">لاحقًا</button></div>
+          <div class="banner-acts"><button class="btn accent sm" data-act="export">${viaShortcut() ? `${ICON.cloud} احفظ الآن` : `${ICON.download} تصدير الآن`}</button><button class="btn ghost sm" data-act="snooze">لاحقًا</button></div>
         </div></div>`;
       }
       const dd = fromKey(t);
@@ -384,7 +385,7 @@
           <p class="eyebrow">${isToday ? greet : 'تسجيل متأخر'} · ${esc(hijri(d))}</p>
         <div class="top-actions">
           <button class="streak-pill ${pillOn ? 'on' : ''}" data-act="streak" aria-label="سلسلة الأيام الكاملة"><span class="fl">🔥</span><span class="num">${ps}</span></button>
-          <button class="icon-btn sm ${backupInfo().due ? 'has-dot' : ''}" data-act="export" aria-label="تصدير إلى Excel" title="تصدير إلى Excel">${ICON.download}</button>
+          <button class="icon-btn sm ${backupInfo().due ? 'has-dot' : ''}" data-act="export" aria-label="${viaShortcut() ? 'حفظ في iCloud' : 'تصدير إلى Excel'}" title="${viaShortcut() ? 'حفظ في iCloud' : 'تصدير إلى Excel'}">${viaShortcut() ? ICON.cloud : ICON.download}</button>
           <button class="icon-btn" data-act="add" aria-label="إضافة عادة">${ICON.plus}</button>
         </div>
         </div>
@@ -673,7 +674,9 @@
       <header class="top fade-in"><div><p class="eyebrow">بياناتك في ملف تملكه</p><h1 class="h1">Excel والإعدادات</h1></div></header>
 
       <div class="group fade-in">
-        <button class="rowlink" data-act="export"><span class="ri">${ICON.download}</span><span><b>تصدير إلى Excel</b><small>${backup}</small></span></button>
+        <button class="rowlink" data-act="export"><span class="ri">${viaShortcut() ? ICON.cloud : ICON.download}</span><span><b>${viaShortcut() ? 'حفظ نسخة في iCloud' : 'تصدير إلى Excel'}</b><small>${backup}</small></span></button>
+        <div class="setting"><span>طريقة الحفظ</span>${seg('saveMode', [['share', 'مشاركة'], ['shortcut', 'iCloud بضغطة']])}</div>
+        ${viaShortcut() ? `<button class="rowlink" data-act="shortcut-help"><span class="ri">${ICON.cloud}</span><span><b>إعداد الاختصار</b><small>اسمه في تطبيق الاختصارات: «${esc(shortcutName())}»</small></span></button>` : ''}
         <button class="rowlink" data-act="import"><span class="ri">${ICON.upload}</span><span><b>استيراد من Excel</b><small>ملف ‎.xlsx‎ أو ‎.csv‎ — دمج أو استبدال</small></span></button>
         <button class="rowlink" data-act="template"><span class="ri">${ICON.sheet}</span><span><b>تحميل قالب فارغ</b><small>املأه بعاداتك ثم استورده</small></span></button>
         <div class="excel-note">
@@ -1472,9 +1475,7 @@
     return m;
   }
 
-  async function exportExcel() {
-    if (!state.habits.length) return toast('لا توجد عادات للتصدير بعد');
-    const t = todayKey();
+  async function buildExport() {
     const names = exportNames();
     const hRows = [H_HEAD];
     state.habits.forEach((h) => hRows.push([
@@ -1497,13 +1498,97 @@
       { name: 'العادات', rows: hRows, widths: [16, 7, 6, 9, 22, 20, 20, 20, 18, 11], dateCol: 9 },
       { name: 'السجل', rows: lRows, widths: [11, ...state.habits.map((h) => Math.min(18, Math.max(8, names.get(h.id).length + 2)))], dateCol: 0 },
     ]);
-    const ok = await deliverFile(blob, `habits-${t}.xlsx`);
-    if (!ok) return;
+    return blob;
+  }
+
+  function markExported() {
     state.settings.lastExport = new Date().toISOString();
     state.settings.snoozeUntil = null;
     save();
+  }
+
+  // يجب أن تُستدعى مباشرة من الضغطة (بلا await قبلها) ليسمح Safari بالحافظة
+  function exportExcel() {
+    if (!state.habits.length) return toast('لا توجد عادات للتصدير بعد');
+    if (viaShortcut()) return shortcutBackup();
+    return shareExport();
+  }
+
+  async function shareExport() {
+    const blob = await buildExport();
+    const ok = await deliverFile(blob, `habits-${todayKey()}.xlsx`);
+    if (!ok) return;
+    markExported();
     toast('تم التصدير ✓', `حجم الملف ${fmtSize(blob.size)} — بياناتك في أمان`);
     render();
+  }
+
+  /* ---------- الحفظ في iCloud بضغطة: الحافظة (Base64) ← اختصار iOS ---------- */
+  const viaShortcut = () => state.settings.saveMode === 'shortcut';
+  const shortcutName = () => (state.settings.shortcutName || '').trim() || 'حفظ عادة';
+  function bytesToBase64(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  function openURL(u) { (window.__openURL || ((x) => { location.href = x; }))(u); }
+
+  function shortcutBackup() {
+    const name = `habits-${todayKey()}.xlsx`;
+    const b64p = buildExport().then((b) => b.arrayBuffer()).then((buf) => bytesToBase64(new Uint8Array(buf)));
+    const go = () => {
+      markExported();
+      render();
+      toast('أُرسلت النسخة إلى iCloud ☁️', `عبر اختصار «${shortcutName()}»`);
+      openURL(`shortcuts://run-shortcut?name=${encodeURIComponent(shortcutName())}&input=text&text=${encodeURIComponent(name)}`);
+    };
+    const fail = () => {
+      toast('تعذّر النسخ إلى الحافظة', 'استخدمت المشاركة العادية بدلًا منها');
+      shareExport();
+    };
+    if (!navigator.clipboard || !window.isSecureContext) return fail();
+    // نمرّر Promise إلى ClipboardItem ليبقى النسخ «داخل الضغطة» رغم أن بناء الملف غير متزامن
+    if (window.ClipboardItem && navigator.clipboard.write) {
+      let item = null;
+      try { item = new ClipboardItem({ 'text/plain': b64p.then((t) => new Blob([t], { type: 'text/plain' })) }); } catch { /* نكمل */ }
+      if (item) {
+        navigator.clipboard.write([item]).then(go, () => b64p.then((t) => navigator.clipboard.writeText(t)).then(go, fail));
+        return;
+      }
+    }
+    b64p.then((t) => navigator.clipboard.writeText(t)).then(go, fail);
+  }
+
+  function shortcutHelp() {
+    const inBrowser = /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone;
+    openSheet(`<div class="form sc-help">
+      <h2>الحفظ في iCloud بضغطة</h2>
+      <p class="lead">يحفظ التطبيق ملف Excel في مجلد تختاره على iCloud Drive، باسم فيه تاريخ اليوم، عبر اختصار تُعدّه مرة واحدة فقط.</p>
+      <div class="field">
+        <label for="sc-name">اسم الاختصار (يجب أن يطابقه تمامًا)</label>
+        <input class="input" id="sc-name" maxlength="40" value="${esc(shortcutName())}" enterkeyhint="done" />
+      </div>
+      <ol class="steps">
+        <li>افتح تطبيق <b>الاختصارات</b> واضغط <b>+</b>، وسمّه <b class="sc-n">${esc(shortcutName())}</b>.</li>
+        <li>أضف إجراء <b>الحصول على الحافظة</b>.</li>
+        <li>أضف <b>ترميز Base64</b>، ثم اضغط كلمة «ترميز» وغيّرها إلى <b>فك الترميز</b>.</li>
+        <li>أضف <b>تعيين الاسم</b>، واضغط مكان الاسم واختر من شريط المتغيرات فوق لوحة المفاتيح <b>مُدخل الاختصار</b>. يجب أن يظهر كمربع ملوّن، فلا تكتبه بيدك.</li>
+        <li>أضف <b>حفظ الملف</b>، وأطفئ <b>السؤال عن مكان الحفظ</b>، ثم اضغط اسم المجلد الأزرق واختر مجلدًا في iCloud Drive.</li>
+        <li>عند أول تشغيل اختر <b>السماح دائمًا</b> للحافظة. بعد الحفظ ارجع إلى التطبيق بالسحب.</li>
+      </ol>
+      ${inBrowser ? '<p class="why warn-note">أنت تفتح الموقع من Safari. افتحه من أيقونة الشاشة الرئيسية، فبيانات Safari منفصلة عن بيانات التطبيق.</p>' : ''}
+      <p class="why">تشغيل الاختصار من الشاشة الرئيسية وحده لا يفيد: يجب تشغيله من زر الحفظ في التطبيق، لأن الزر هو الذي يضع الملف في الحافظة.</p>
+      <div class="form-actions">
+        <button class="btn accent" id="sc-try">${ICON.cloud} جرّب الآن</button>
+        <button class="btn ghost" data-close>تم</button>
+      </div>
+    </div>`);
+    const inp = $('#sc-name');
+    inp.addEventListener('input', () => {
+      state.settings.shortcutName = inp.value; save();
+      $('.sc-n').textContent = shortcutName();
+    });
+    $('#sc-try').onclick = () => { closeSheet(); exportExcel(); };
   }
 
   async function downloadTemplate() {
@@ -1628,6 +1713,7 @@
       }
       case 'period': ui.period = el.dataset.p; return render();
       case 'export': haptic(); return exportExcel();
+      case 'shortcut-help': return shortcutHelp();
       case 'snooze': state.settings.snoozeUntil = addDays(todayKey(), 1); save(); toast('سأذكّرك غدًا 👍'); return render({ flip: true });
       case 'import': return $('#file-input').click();
       case 'template': return downloadTemplate();
@@ -1638,7 +1724,9 @@
         if (k === 'theme') applyTheme();
         if (k === 'sound' && v === 'on') tone(2);
         haptic();
-        return render();
+        render();
+        if (k === 'saveMode' && v === 'shortcut' && !state.settings.shortcutSeen) { state.settings.shortcutSeen = true; save(); shortcutHelp(); }
+        return;
       }
       case 'reset': {
         confirmSheet({
@@ -1646,7 +1734,7 @@
           extra: `<button class="btn ghost block" id="c-export" style="margin-top:4px">${ICON.download} تصدير نسخة أولًا</button>`,
           onOk: () => { state = defaultState(); save(); applyTheme(); go('today'); toast('تم مسح البيانات'); },
         });
-        $('#c-export').onclick = exportExcel;
+        $('#c-export').onclick = () => exportExcel();
         return;
       }
     }
@@ -1711,5 +1799,5 @@
   }
 
   // للاختبار
-  window.__adah = { get state() { return state; }, parseWorkbook, exportExcel, makeXlsx };
+  window.__adah = { get state() { return state; }, parseWorkbook, exportExcel, makeXlsx, buildExport, bytesToBase64 };
 })();
