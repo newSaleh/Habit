@@ -8,7 +8,7 @@
   const STORE = 'adah-habits-v1';
   const AUTOMATICITY_DAYS = 66; // Lally et al., 2010 — الوسيط
   const COLORS = ['#1F8A5B', '#2F6FDE', '#7C5CE0', '#D9467E', '#E07A2E', '#C9951A', '#12949B', '#5F6672'];
-  const EMOJIS = ['📚', '📖', '🏃', '🚶', '💪', '🧘', '💧', '🥗', '🛌', '☀️', '✍️', '🧠', '🕌', '🙏', '🦷', '💊', '📵', '💻', '🎯', '🌱', '🧹', '💰', '🎸', '🗣️'];
+  const EMOJIS = ['📚', '📖', '🏃', '🚶', '💪', '🧘', '💧', '🥗', '🛌', '☀️', '✍️', '🧠', '🕌', '🙏', '🦷', '💊', '📵', '💻', '🎯', '🌱', '🧹', '💰', '🎸', '🗣️', '🚭', '📱', '🍬', '🍔', '🥤', '🎮', '⏳', '🛑'];
   const DAY_LONG = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const DAY_SHORT = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
   const DAY_LETTER = ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'];
@@ -23,7 +23,13 @@
     { name: 'التأمل والتنفس', emoji: '🧘', color: '#7C5CE0', stack: 'أنهي صلاة المغرب', cue: 'في مكان هادئ', mini: '3 أنفاس عميقة', identity: 'هادئ وحاضر الذهن' },
     { name: 'نوم مبكر', emoji: '🛌', color: '#5F6672', stack: 'أصلّي العشاء', cue: 'الجوال خارج الغرفة 10:30 م', mini: 'أطفئ الشاشات قبل النوم بربع ساعة', identity: 'يحترم نومه' },
     { name: 'التدوين اليومي', emoji: '✍️', color: '#D9467E', stack: 'أشرب قهوة الصباح', cue: 'على مكتبي', mini: 'جملة واحدة', identity: 'يعرف نفسه' },
+    { type: 'quit', name: 'التدخين', emoji: '🚭', color: '#5F6672', stack: 'أشرب ماء وأمشي دقيقتين', cue: 'بعد الأكل ومع التوتر', identity: 'لا يدخّن' },
+    { type: 'quit', name: 'الجوال قبل النوم', emoji: '📱', color: '#7C5CE0', stack: 'أقرأ كتابًا ورقيًا', cue: 'في السرير', identity: 'يحترم نومه' },
+    { type: 'quit', name: 'السكريات', emoji: '🍬', color: '#D9467E', stack: 'آكل فاكهة', cue: 'بعد الغداء', identity: 'يغذّي جسده جيدًا' },
+    { type: 'quit', name: 'المشروبات الغازية', emoji: '🥤', color: '#E07A2E', stack: 'أشرب ماء باردًا', cue: 'مع الوجبات', identity: 'يهتم بصحته' },
+    { type: 'quit', name: 'التسويف', emoji: '⏳', color: '#C9951A', stack: 'أبدأ دقيقتين فقط', cue: 'عند المهام الصعبة', identity: 'ينجز في وقته' },
   ];
+  const isQuit = (h) => h.type === 'quit';
 
   const PRAISE = [
     'أحسنت! 👏', 'هكذا تُبنى العادات 💪', 'خطوة أقرب لنسختك الأفضل', 'ممتاز — لا تتوقف الآن',
@@ -47,7 +53,7 @@
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
   const normDigits = (s) => String(s).replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 1632).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 1776);
   const fmt = (d, opts) => new Intl.DateTimeFormat('ar-u-nu-latn', opts).format(d);
-  const hijri = (d) => { try { return new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }).format(d); } catch { return ''; } };
+  const hijri = (d) => { try { return new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long' }).format(d); } catch { return ''; } };
 
   function countHabits(n) {
     if (n === 1) return 'عادة واحدة';
@@ -63,7 +69,7 @@
   }
 
   /* ================= الحالة ================= */
-  const defaultState = () => ({ v: 1, habits: [], log: {}, settings: { weekStart: 6, theme: 'auto', sound: 'on', lastExport: null } });
+  const defaultState = () => ({ v: 1, habits: [], log: {}, settings: { weekStart: 6, theme: 'auto', sound: 'on', backupEvery: 3, lastExport: null, snoozeUntil: null } });
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(STORE));
@@ -86,11 +92,17 @@
 
   /* ================= منطق العادات ================= */
   const habitById = (id) => state.habits.find((h) => h.id === id);
-  const statusOf = (h, k) => (state.log[k] && state.log[k][h.id]) || null;
+  // عادات الإقلاع: ✓ تلقائيًا كل يوم، إلا إن سُجّلت «زلّة»
+  const statusOf = (h, k) => {
+    const v = state.log[k] && state.log[k][h.id];
+    if (h.type === 'quit') return v === 'slip' || k < h.created || k > todayKey() ? null : 'done';
+    return v || null;
+  };
   const isDone = (h, k) => !!statusOf(h, k);
   const scheduled = (h, k) => k >= h.created && h.days.includes(dowOf(k));
 
   function setStatus(h, k, st) {
+    if (isQuit(h)) st = st ? null : 'slip';
     if (st) { (state.log[k] = state.log[k] || {})[h.id] = st; }
     else if (state.log[k]) { delete state.log[k][h.id]; if (!Object.keys(state.log[k]).length) delete state.log[k]; }
     save();
@@ -116,6 +128,13 @@
     return best;
   }
   function totalDone(h) {
+    if (isQuit(h)) {
+      const t = todayKey();
+      if (t < h.created) return 0;
+      let slips = 0;
+      for (const k in state.log) if (state.log[k][h.id] === 'slip' && k >= h.created && k <= t) slips++;
+      return daysBetween(h.created, t) + 1 - slips;
+    }
     let n = 0;
     for (const k in state.log) if (state.log[k][h.id]) n++;
     return n;
@@ -127,7 +146,7 @@
       for (const h of habits) {
         if (isDone(h, k)) { done++; continue; }
         if (!scheduled(h, k)) continue;
-        if (k === t) pending++; else missed++;
+        if (k === t && !isQuit(h)) pending++; else missed++;
       }
     }
     return { done, missed, pending, total: done + missed + pending };
@@ -232,7 +251,27 @@
     return { txt: `ينتهي اليوم بعد ${txt}`, urgent: h < 3 };
   }
 
+  function quitRow(h, k, isToday, i) {
+    const clean = !!statusOf(h, k);
+    const streak = currentStreak(h);
+    const sub = clean
+      ? (h.stack ? `عند الرغبة: ${h.stack}` : (isToday ? 'يومك نظيف — اضغط فقط إن فعلتها' : 'كان يومًا نظيفًا'))
+      : 'زلّة — لا بأس، المهم ألا تتكرر';
+    const chips = clean && streak > 0 ? `<div class="meta"><span class="chip shield">🛡️ <span class="num">${streak}</span> ${streak === 1 ? 'يوم نظيف' : streak === 2 ? 'يومان نظيفان' : streak <= 10 ? 'أيام نظيفة' : 'يومًا نظيفًا'}</span></div>` : '';
+    return `<div class="habit quit ${clean ? 'done' : 'slip'}" data-id="${h.id}" data-flip="${h.id}" data-act="toggle" style="--c:${h.color};--i:${i}" role="button" tabindex="0"
+        aria-pressed="${clean}" aria-label="${esc(h.name)} — اضغط إن فعلتها">
+      <div class="emoji">${esc(h.emoji)}</div>
+      <div class="body">
+        <p class="name">${esc(h.name)}</p>
+        <p class="cue">${esc(sub)}</p>
+        ${chips}
+      </div>
+      <span class="check" aria-hidden="true">${ICON.check}</span>
+    </div>`;
+  }
+
   function habitRow(h, k, isToday, i = 0) {
+    if (isQuit(h)) return quitRow(h, k, isToday, i);
     const st = statusOf(h, k);
     const streak = currentStreak(h);
     const cueParts = [h.stack ? `بعد أن ${h.stack}` : '', h.cue].filter(Boolean);
@@ -272,9 +311,10 @@
 
     const sched = state.habits.filter((h) => scheduled(h, k));
     const extra = state.habits.filter((h) => !scheduled(h, k) && k >= h.created);
-    const open = sched.filter((h) => !isDone(h, k));
-    const closed = sched.filter((h) => isDone(h, k));
-    const done = closed.length, total = sched.length;
+    const quits = sched.filter(isQuit);
+    const open = sched.filter((h) => !isQuit(h) && !isDone(h, k));
+    const closed = sched.filter((h) => !isQuit(h) && isDone(h, k));
+    const done = sched.filter((h) => isDone(h, k)).length, total = sched.length;
     const pct = total ? done / total : 0;
     const copy = heroCopy(done, total, isToday);
     const clock = clockInfo();
@@ -296,7 +336,7 @@
     let banners = '';
     if (isToday) {
       const y = addDays(t, -1);
-      const missedY = state.habits.filter((h) => scheduled(h, y) && !isDone(h, y) && scheduled(h, t) && !isDone(h, t));
+      const missedY = state.habits.filter((h) => !isQuit(h) && scheduled(h, y) && !isDone(h, y) && scheduled(h, t) && !isDone(h, t));
       if (missedY.length) {
         const twice = missedY.filter((h) => {
           let p = addDays(y, -1);
@@ -306,6 +346,14 @@
         banners += `<div class="banner warn fade-in"><span class="bi">⚠️</span><div>
           <strong>لا تفوّت مرتين</strong>
           <p>فاتتك أمس: ${missedY.map((h) => esc(h.name)).join('، ')}. التفويت مرة لا يهدم العادة — ${twice.length ? 'ابدأ اليوم ولو بالنسخة المصغرة.' : 'فقط لا تجعلها مرتين.'}</p>
+        </div></div>`;
+      }
+      const bk = backupInfo();
+      if (bk.due) {
+        banners += `<div class="banner backup fade-in"><span class="bi">💾</span><div>
+          <strong>حان وقت النسخة الاحتياطية</strong>
+          <p>${bk.never ? 'لم تصدّر نسخة من بياناتك بعد.' : `آخر نسخة قبل ${countDays(bk.since)}.`} ثوانٍ وتكون بياناتك في أمان.</p>
+          <div class="banner-acts"><button class="btn accent sm" data-act="export">${ICON.download} تصدير الآن</button><button class="btn ghost sm" data-act="snooze">لاحقًا</button></div>
         </div></div>`;
       }
       const dd = fromKey(t);
@@ -328,15 +376,16 @@
     if (isToday && total && done < total && ps > 0) desc = `أكمل يومك لتصبح سلسلتك ${countDays(ps + 1)} 🔥`;
 
     return `
-      <header class="top fade-in">
-        <div>
+      <header class="top stack fade-in">
+        <div class="top-row">
           <p class="eyebrow">${isToday ? greet : 'تسجيل متأخر'} · ${esc(hijri(d))}</p>
-          <h1 class="h1">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
-        </div>
         <div class="top-actions">
           <button class="streak-pill ${pillOn ? 'on' : ''}" data-act="streak" aria-label="سلسلة الأيام الكاملة"><span class="fl">🔥</span><span class="num">${ps}</span></button>
+          <button class="icon-btn sm ${backupInfo().due ? 'has-dot' : ''}" data-act="export" aria-label="تصدير إلى Excel" title="تصدير إلى Excel">${ICON.download}</button>
           <button class="icon-btn" data-act="add" aria-label="إضافة عادة">${ICON.plus}</button>
         </div>
+        </div>
+        <h1 class="h1">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
       </header>
 
       <section class="card hero fade-in">
@@ -352,9 +401,16 @@
       ${banners}
 
       ${open.length ? `<h2 class="h2" data-flip="h-open">${isToday ? 'المتبقي' : 'لم تُنجز'} · <span class="num">${open.length}</span></h2>${list(open)}` : ''}
+      ${quits.length ? `<div class="section-sep" data-flip="h-quit">🛡️ أُقلع عنها · اضغط فقط إن فعلتها</div>${list(quits)}` : ''}
       ${closed.length ? `<div class="section-sep" data-flip="h-done">أُنجزت · <span class="num">${closed.length}</span></div>${list(closed)}` : ''}
       ${extra.length ? `<div class="section-sep" data-flip="h-extra">خارج الجدول اليوم · اختياري</div>${list(extra)}` : ''}
     `;
+  }
+
+  function tplGrid(filter, offset = 0) {
+    const items = TEMPLATES.map((t, i) => ({ t, i })).filter(({ t }) => filter(t) && !state.habits.some((h) => h.name === t.name));
+    if (!items.length) return '';
+    return `<div class="templates">${items.map(({ t, i }, n) => `<button class="tpl ${isQuit(t) ? 'q' : ''}" style="--i:${n + offset}" data-act="tpl" data-i="${i}"><span>${t.emoji}</span><span>${t.name}</span></button>`).join('')}</div>`;
   }
 
   function renderOnboarding(greet) {
@@ -372,8 +428,10 @@
           <button class="btn ghost" data-act="import">${ICON.upload} استيراد</button>
         </div>
       </section>
-      <h2 class="h2">قوالب جاهزة (يمكنك تعديلها)</h2>
-      <div class="templates">${TEMPLATES.map((t, i) => `<button class="tpl" style="--i:${i}" data-act="tpl" data-i="${i}"><span>${t.emoji}</span><span>${t.name}</span></button>`).join('')}</div>
+      <h2 class="h2">عادات تبنيها</h2>
+      ${tplGrid((t) => !isQuit(t))}
+      <h2 class="h2">عادات تُقلع عنها</h2>
+      ${tplGrid(isQuit)}
     `;
   }
 
@@ -435,6 +493,7 @@
       const label = fmt(fromKey(k), { weekday: 'short', day: 'numeric', month: 'short' });
       let title = label;
       if (k > t || k < h.created) cls = 'na';
+      else if (isQuit(h)) { cls = st ? 'l3' : 'slip'; title += st ? ' · يوم نظيف' : ' · زلّة'; }
       else if (st === 'done') { cls = 'l3'; title += ' · تم'; }
       else if (st === 'mini') { cls = 'l1'; title += ' · نسخة مصغرة'; }
       else if (!scheduled(h, k)) { cls = 'off'; title += ' · غير مجدولة'; }
@@ -470,6 +529,22 @@
       const hs = rangeStats(from, to, [h]);
       const hp = hs.total ? Math.round((hs.done / hs.total) * 100) : 0;
       const tot = totalDone(h);
+      if (isQuit(h)) {
+        return `<section class="card fade-in" style="--c:${h.color}">
+        <div class="hp-head">
+          <div class="emoji">${esc(h.emoji)}</div>
+          <div class="t"><b>${esc(h.name)}</b><small>${h.identity ? `أنا شخص ${esc(h.identity)}` : 'عادة أُقلع عنها'}</small></div>
+          <div class="hp-pct num">${hp}%</div>
+        </div>
+        <div class="hp-row">
+          <div><small>أيام نظيفة متتالية</small><b class="num">🛡️ ${currentStreak(h)}</b></div>
+          <div><small>أفضل سلسلة</small><b class="num">${bestStreak(h)}</b></div>
+          <div><small>زلّات في الفترة</small><b class="num">${hs.total - hs.done}</b></div>
+        </div>
+        <p class="quit-total">مجموع الأيام النظيفة: <b class="num">${tot}</b></p>
+        ${heatmap(h)}
+      </section>`;
+      }
       const j = Math.min(1, tot / AUTOMATICITY_DAYS);
       const stage = tot >= AUTOMATICITY_DAYS ? 'أصبحت جزءًا منك 🎓' : tot >= 40 ? 'قاربت التلقائية' : tot >= 21 ? 'تترسّخ' : tot >= 7 ? 'تتشكّل' : 'البداية';
       return `<section class="card fade-in" style="--c:${h.color}">
@@ -544,10 +619,10 @@
   /* ================= العرض: إدارة العادات ================= */
   function renderHabits() {
     const rows = state.habits.map((h, i) => {
-      const days = h.days.length === 7 ? 'يوميًا' : orderedDays().filter((d) => h.days.includes(d)).map((d) => DAY_SHORT[d]).join('، ');
+      const days = isQuit(h) ? '🛡️ إقلاع' : h.days.length === 7 ? 'يوميًا' : orderedDays().filter((d) => h.days.includes(d)).map((d) => DAY_SHORT[d]).join('، ');
       return `<div class="manage" data-flip="${h.id}" style="--c:${h.color};--i:${i}">
         <div class="emoji">${esc(h.emoji)}</div>
-        <div class="body"><div class="name">${esc(h.name)}</div><div class="cue">${days}${h.stack ? ` · بعد أن ${esc(h.stack)}` : ''}</div></div>
+        <div class="body"><div class="name">${esc(h.name)}</div><div class="cue">${days}${h.stack ? ` · ${isQuit(h) ? 'البديل' : 'بعد أن'} ${esc(h.stack)}` : ''}</div></div>
         <div class="acts">
           <button data-act="up" data-id="${h.id}" aria-label="أعلى" ${i === 0 ? 'disabled style="opacity:.3"' : ''}>${ICON.up}</button>
           <button data-act="down" data-id="${h.id}" aria-label="أسفل" ${i === state.habits.length - 1 ? 'disabled style="opacity:.3"' : ''}>${ICON.down}</button>
@@ -556,7 +631,6 @@
         </div>
       </div>`;
     }).join('');
-    const unused = TEMPLATES.map((t, i) => ({ t, i })).filter(({ t }) => !state.habits.some((h) => h.name === t.name));
     return `
       <header class="top fade-in">
         <div><p class="eyebrow">${state.habits.length ? countHabits(state.habits.length) : 'لا عادات بعد'}</p><h1 class="h1">عاداتي</h1></div>
@@ -564,8 +638,8 @@
       </header>
       ${state.habits.length ? `<div class="list">${rows}</div>` : ''}
       <button class="btn accent block" data-act="add" style="margin-top:14px">${ICON.plus} عادة جديدة</button>
-      ${unused.length ? `<h2 class="h2">أو ابدأ من قالب</h2>
-        <div class="templates">${unused.map(({ t, i }, n) => `<button class="tpl" style="--i:${n + state.habits.length}" data-act="tpl" data-i="${i}"><span>${t.emoji}</span><span>${t.name}</span></button>`).join('')}</div>` : ''}
+      ${(() => { const g = tplGrid((t) => !isQuit(t), state.habits.length); return g ? `<h2 class="h2">أو ابدأ من قالب</h2>${g}` : ''; })()}
+      ${(() => { const g = tplGrid(isQuit, state.habits.length + 4); return g ? `<h2 class="h2">أو أقلع عن عادة</h2>${g}` : ''; })()}
     `;
   }
 
@@ -583,6 +657,8 @@
     { i: '🪞', t: 'الهوية لا الفعل', p: 'صياغة السلوك كهوية («أن تكون ناخبًا») بدل فعل («أن تصوّت») رفعت المشاركة الفعلية في تجارب ميدانية.', c: 'Bryan, Walton, Rogers & Dweck (2011), PNAS 108(31)', a: 'حقل «أنا شخص…»' },
     { i: '🔥', t: 'النفور من الخسارة', p: 'ألم الخسارة أقوى من متعة الربح المكافئ؛ لذلك تنبيه «سلسلتك في خطر» أقوى من مجرد عدّاد.', c: 'Kahneman & Tversky (1979), Econometrica 47(2)', a: 'شارة «لا تخسرها»' },
     { i: '⏰', t: 'المواعيد النهائية', p: 'المواعيد النهائية الواضحة تقلّل التسويف وتحسّن الأداء.', c: 'Ariely & Wertenbroch (2002), Psychological Science 13(3)', a: 'عدّاد نهاية اليوم' },
+    { i: '🛡️', t: 'كسر العادات بخطة بديلة', p: 'خطط «إذا… فإن…» التي تحدد ماذا ستفعل بدل العادة السيئة عند ظهور محفّزها ساعدت على كسر عادات تلقائية راسخة.', c: 'Adriaanse, Gollwitzer, De Ridder, de Wit & Kroese (2011), Personality and Social Psychology Bulletin 37(4)', a: 'حقل «ماذا ستفعل بدلًا منها؟» في عادات الإقلاع' },
+    { i: '🤍', t: 'سامح نفسك بعد الزلّة', p: 'الطلاب الذين سامحوا أنفسهم على التسويف سوّفوا أقل في المرة التالية؛ جلد الذات لا يمنع التكرار.', c: 'Wohl, Pychyl & Bennett (2010), Personality and Individual Differences 48(7)', a: 'رسالة «لا بأس» عند تسجيل الزلّة' },
     { i: '🌅', t: 'تأثير البداية الجديدة', p: 'بدايات الأسابيع والشهور تزيد السعي نحو الأهداف لأنها تفصلنا ذهنيًا عن إخفاقات الماضي.', c: 'Dai, Milkman & Riis (2014), Management Science 60(10)', a: 'لافتة البداية الجديدة' },
   ];
 
@@ -599,8 +675,8 @@
         <button class="rowlink" data-act="import"><span class="ri">${ICON.upload}</span><span><b>استيراد من Excel</b><small>ملف ‎.xlsx‎ أو ‎.csv‎ — دمج أو استبدال</small></span></button>
         <button class="rowlink" data-act="template"><span class="ri">${ICON.sheet}</span><span><b>تحميل قالب فارغ</b><small>املأه بعاداتك ثم استورده</small></span></button>
         <div class="excel-note">
-          يحتوي الملف على أوراق: <code>العادات</code> (التعريفات)، <code>السجل</code> (تاريخ · عادة · الحالة)، <code>الجدول</code> (عرض شهري بالعلامات ✓ ½ ✗)، و<code>الملخص</code>.
-          للتعديل اليدوي عدّل ورقتي «العادات» و«السجل» ثم استورد. يمكنك أيضًا استيراد أي جدول بسيط فيه عمود «التاريخ» وعمود لكل عادة.
+          ملف صغير جدًا بورقتين: <code>العادات</code> (التعريفات)، و<code>السجل</code> (صف لكل يوم وعمود لكل عادة: ✓ تم · ½ مصغرة · ✗ زلّة).
+          عدّلهما في Excel ثم استورد. ويمكنك أيضًا استيراد أي جدول فيه عمود «التاريخ» وعمود لكل عادة.
         </div>
       </div>
 
@@ -608,6 +684,7 @@
       <div class="group">
         <div class="setting"><span>بداية الأسبوع</span>${seg('weekStart', [[6, 'السبت'], [0, 'الأحد'], [1, 'الاثنين']])}</div>
         <div class="setting"><span>المظهر</span>${seg('theme', [['auto', 'تلقائي'], ['light', 'فاتح'], ['dark', 'داكن']])}</div>
+        <div class="setting"><span>تذكير النسخة الاحتياطية</span>${seg('backupEvery', [[3, 'كل 3 أيام'], [7, 'أسبوعيًا'], [0, 'إيقاف']])}</div>
         <div class="setting"><span>أصوات الإنجاز</span>${seg('sound', [['on', 'تشغيل'], ['off', 'إيقاف']])}</div>
       </div>
 
@@ -683,6 +760,21 @@
     haptic();
 
     const row = $(`.habit[data-id="${id}"]`);
+    if (isQuit(h)) {
+      if (row) {
+        row.classList.remove('done', 'slip', 'pop');
+        row.classList.add(next ? 'done' : 'slip');
+        if (next) { void row.offsetWidth; row.classList.add('pop'); }
+        row.setAttribute('aria-pressed', String(!!next));
+      }
+      liveRings(k);
+      updateBadge();
+      if (next) toast('تم التراجع ✓', 'يومك نظيف من جديد');
+      else toast('سُجّلت الزلّة بصدق 🤍', 'لا بأس — سامح نفسك، والمهم ألا تتكرر', { label: 'تراجع', fn: () => toggle(id, 'done') });
+      clearTimeout(reorderTimer);
+      reorderTimer = setTimeout(() => { if (ui.tab === 'today') render({ flip: true }); }, 300);
+      return;
+    }
     if (row) {
       row.classList.remove('done', 'mini', 'pop');
       row.setAttribute('aria-pressed', String(!!next));
@@ -769,13 +861,15 @@
   }
 
   let toastTimer;
-  function toast(msg, sub = '') {
+  function toast(msg, sub = '', action = null) {
     const el = $('#toast');
-    el.innerHTML = `${esc(msg)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
+    el.innerHTML = `<div>${esc(msg)}${sub ? `<small>${esc(sub)}</small>` : ''}</div>${action ? `<button class="toast-act">${esc(action.label)}</button>` : ''}`;
+    el.classList.toggle('has-act', !!action);
+    if (action) el.querySelector('.toast-act').onclick = (e) => { e.stopPropagation(); el.hidden = true; action.fn(); };
     el.hidden = false;
     el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+    toastTimer = setTimeout(() => { el.hidden = true; }, action ? 5000 : 2600);
   }
 
   /* ================= الاهتزاز والصوت ================= */
@@ -940,61 +1034,91 @@
   let draft = null;
   function openForm(h, tpl) {
     const base = h || {
-      id: null, name: '', emoji: EMOJIS[0], color: COLORS[state.habits.length % COLORS.length],
+      id: null, type: 'build', name: '', emoji: EMOJIS[0], color: COLORS[state.habits.length % COLORS.length],
       days: [...ALL_DAYS], stack: '', cue: '', mini: '', identity: '',
     };
-    draft = { ...base, ...(tpl || {}), days: [...(tpl?.days || base.days)] };
+    draft = { type: 'build', ...base, ...(tpl || {}), days: [...(tpl?.days || base.days)] };
     const isEdit = !!h;
-    const hasMore = !!(draft.cue || draft.mini || draft.identity);
-    openSheet(`<form class="form" id="habit-form" autocomplete="off">
-      <h2>${isEdit ? 'تعديل العادة' : 'عادة جديدة'}</h2>
+    openSheet('<div id="form-host"></div>');
+    paintForm(isEdit, h);
+  }
+
+  function readDraftInputs() {
+    const v = (id) => ($(id) ? $(id).value : undefined);
+    if (v('#f-name') !== undefined) draft.name = v('#f-name');
+    if (v('#f-stack') !== undefined) draft.stack = v('#f-stack');
+    if (v('#f-cue') !== undefined) draft.cue = v('#f-cue');
+    if (v('#f-mini') !== undefined) draft.mini = v('#f-mini');
+    if (v('#f-id') !== undefined) draft.identity = v('#f-id');
+  }
+
+  function paintForm(isEdit, h) {
+    const quit = draft.type === 'quit';
+    const hasMore = !!(draft.cue || (!quit && draft.mini) || draft.identity);
+    $('#form-host').innerHTML = `<form class="form" id="habit-form" autocomplete="off">
+      <h2>${isEdit ? 'تعديل العادة' : quit ? 'عادة أُقلع عنها' : 'عادة جديدة'}</h2>
+      ${isEdit ? '' : `<div class="seg type-seg">
+        <button type="button" data-type="build" class="${quit ? '' : 'on'}">🌱 أبنيها</button>
+        <button type="button" data-type="quit" class="${quit ? 'on' : ''}">🛡️ أُقلع عنها</button>
+      </div>`}
 
       <div class="name-row">
         <span class="name-emoji" id="f-preview" style="--c:${draft.color}">${esc(draft.emoji)}</span>
-        <input class="input" id="f-name" maxlength="60" required placeholder="ما العادة؟ مثل: القراءة" value="${esc(draft.name)}" enterkeyhint="done" />
+        <input class="input" id="f-name" maxlength="60" required placeholder="${quit ? 'ما الذي تريد تركه؟ مثل: التدخين' : 'ما العادة؟ مثل: القراءة'}" value="${esc(draft.name)}" enterkeyhint="done" />
       </div>
+      ${quit ? '<p class="why quit-why">ستكون ✓ تلقائيًا كل يوم. ألغِ العلامة بنفسك فقط إن فعلتها.</p>' : ''}
 
       <div class="emojis" role="listbox" aria-label="الرمز">${EMOJIS.map((e) => `<button type="button" data-emoji="${e}" class="${e === draft.emoji ? 'on' : ''}">${e}</button>`).join('')}</div>
       <div class="colors" aria-label="اللون">${COLORS.map((c) => `<button type="button" data-color="${c}" style="--c:${c}" class="${c === draft.color ? 'on' : ''}" aria-label="لون"></button>`).join('')}</div>
 
-      <div class="field"><label>الأيام</label>
+      ${quit ? '' : `<div class="field"><label>الأيام</label>
         <div class="days">${orderedDays().map((d) => `<button type="button" data-day="${d}" class="${draft.days.includes(d) ? 'on' : ''}" title="${DAY_LONG[d]}">${DAY_LETTER[d]}</button>`).join('')}</div>
-      </div>
+      </div>`}
 
-      <div class="field">
+      ${quit ? `<div class="field">
+        <label for="f-stack">ماذا ستفعل بدلًا منها حين تأتيك الرغبة؟</label>
+        <input class="input" id="f-stack" maxlength="80" placeholder="أشرب ماء وأمشي دقيقتين" value="${esc(draft.stack)}" enterkeyhint="done" />
+        <p class="why">خطة «إذا جاءت الرغبة، سأفعل كذا» تساعد على كسر العادات التلقائية.</p>
+      </div>` : `<div class="field">
         <label for="f-stack">متى؟ اربطها بشيء تفعله كل يوم</label>
         <div class="input-prefix"><span>بعد أن</span><input class="input" id="f-stack" maxlength="80" placeholder="أصلّي الفجر" value="${esc(draft.stack)}" enterkeyhint="done" /></div>
         <p class="why">ربط العادة بإشارة ثابتة في يومك من أقوى طرق تثبيتها.</p>
-      </div>
+      </div>`}
 
       <details class="more-fields" ${hasMore ? 'open' : ''}>
-        <summary>اجعل الالتزام أسهل <small>اختياري</small></summary>
+        <summary>${quit ? 'اعرف عدوّك' : 'اجعل الالتزام أسهل'} <small>اختياري</small></summary>
         <div class="field">
-          <label for="f-cue">أين وفي أي وقت؟</label>
-          <input class="input" id="f-cue" maxlength="80" placeholder="في غرفة المعيشة، 7:00 صباحًا" value="${esc(draft.cue)}" enterkeyhint="done" />
-          <p class="why">تحديد «متى وأين» يحوّل النية إلى فعل.</p>
+          <label for="f-cue">${quit ? 'متى أو أين تشتد الرغبة؟' : 'أين وفي أي وقت؟'}</label>
+          <input class="input" id="f-cue" maxlength="80" placeholder="${quit ? 'بعد الأكل، ومع التوتر' : 'في غرفة المعيشة، 7:00 صباحًا'}" value="${esc(draft.cue)}" enterkeyhint="done" />
+          <p class="why">${quit ? 'معرفة المحفّز تجعلك تتوقعه وتستعد له.' : 'تحديد «متى وأين» يحوّل النية إلى فعل.'}</p>
         </div>
-        <div class="field">
+        ${quit ? '' : `<div class="field">
           <label for="f-mini">النسخة المصغرة للأيام الصعبة</label>
           <input class="input" id="f-mini" maxlength="60" placeholder="اقرأ صفحة واحدة" value="${esc(draft.mini)}" enterkeyhint="done" />
           <p class="why">دقيقتان فقط — تحمي سلسلتك حين يضيق الوقت.</p>
-        </div>
+        </div>`}
         <div class="field">
           <label for="f-id">من تريد أن تكون؟</label>
-          <div class="input-prefix"><span>أنا شخص</span><input class="input" id="f-id" maxlength="60" placeholder="يقرأ كل يوم" value="${esc(draft.identity)}" enterkeyhint="done" /></div>
-          <p class="why">كل إنجاز «صوت» لهذه الهوية.</p>
+          <div class="input-prefix"><span>أنا شخص</span><input class="input" id="f-id" maxlength="60" placeholder="${quit ? 'لا يدخّن' : 'يقرأ كل يوم'}" value="${esc(draft.identity)}" enterkeyhint="done" /></div>
+          <p class="why">كل يوم تلتزم فيه «صوت» لهذه الهوية.</p>
         </div>
       </details>
 
       <div class="form-actions">
-        <button type="submit" class="btn accent">${isEdit ? 'حفظ' : 'إضافة العادة'}</button>
+        <button type="submit" class="btn accent">${isEdit ? 'حفظ' : 'إضافة'}</button>
         <button type="button" class="btn ghost" data-close>إلغاء</button>
       </div>
-    </form>`);
+    </form>`;
 
     const form = $('#habit-form');
     form.addEventListener('click', (e) => {
       const b = e.target.closest('button[type="button"]'); if (!b) return;
+      if (b.dataset.type && b.dataset.type !== draft.type) {
+        readDraftInputs();
+        draft.type = b.dataset.type;
+        haptic();
+        return paintForm(isEdit, h);
+      }
       if (b.dataset.emoji) {
         draft.emoji = b.dataset.emoji; $('#f-preview').textContent = draft.emoji;
         $$('[data-emoji]', form).forEach((x) => x.classList.toggle('on', x === b));
@@ -1011,22 +1135,27 @@
     });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      const name = $('#f-name').value.trim();
+      readDraftInputs();
+      const name = draft.name.trim();
       if (!name) { $('#f-name').focus(); return; }
-      if (!draft.days.length) { toast('اختر يومًا واحدًا على الأقل'); return; }
+      if (state.habits.some((x) => x.id !== draft.id && normH(x.name) === normH(name))) { toast('لديك عادة بنفس الاسم', 'اختر اسمًا مختلفًا'); return; }
+      if (!quit && !draft.days.length) { toast('اختر يومًا واحدًا على الأقل'); return; }
       const data = {
-        name, emoji: draft.emoji, color: draft.color, days: draft.days,
-        stack: $('#f-stack').value.trim().replace(/^بعد\s+(أن\s+)?/, ''),
-        cue: $('#f-cue').value.trim(),
-        mini: $('#f-mini').value.trim(),
-        identity: $('#f-id').value.trim().replace(/^أنا\s+(شخص\s+)?/, ''),
+        type: quit ? 'quit' : 'build',
+        name, emoji: draft.emoji, color: draft.color,
+        days: quit ? [...ALL_DAYS] : draft.days,
+        stack: quit ? draft.stack.trim() : draft.stack.trim().replace(/^بعد\s+(أن\s+)?/, ''),
+        cue: draft.cue.trim(),
+        mini: quit ? '' : draft.mini.trim(),
+        identity: draft.identity.trim().replace(/^أنا\s+(شخص\s+)?/, ''),
       };
       if (isEdit) {
         Object.assign(habitById(h.id), data);
         toast('تم حفظ التعديلات');
       } else {
         state.habits.push({ id: uid(), created: todayKey(), ...data });
-        toast('أُضيفت العادة 🌱', data.stack ? `تذكّر: بعد أن ${data.stack}` : 'ابدأ بها اليوم');
+        if (quit) toast('بدأت رحلة الإقلاع 🛡️', 'كل يوم نظيف يُحسب لك تلقائيًا');
+        else toast('أُضيفت العادة 🌱', data.stack ? `تذكّر: بعد أن ${data.stack}` : 'ابدأ بها اليوم');
       }
       save(); closeSheet(); render({ flip: true });
     });
@@ -1038,6 +1167,7 @@
     name: ['العادة', 'الاسم', 'name', 'habit'],
     emoji: ['الرمز', 'emoji', 'icon'],
     color: ['اللون', 'color', 'colour'],
+    type: ['النوع', 'type', 'kind'],
     days: ['الأيام', 'days', 'schedule'],
     stack: ['بعد أن', 'stack', 'after'],
     cue: ['متى وأين', 'أين', 'cue', 'when', 'where'],
@@ -1092,6 +1222,11 @@
     }
     return out.size ? [...out].sort() : [...ALL_DAYS];
   }
+  const parseType = (v) => (/إقلاع|اقلاع|ترك|quit|break/.test(normH(v)) ? 'quit' : 'build');
+  function parseSlip(v) {
+    if (v === false || v === 0) return true;
+    return ['✗', '✘', '×', 'x', 'زلة', 'slip', 'لا', 'no', '0', 'false'].includes(normH(v));
+  }
   const daysText = (days) => (days.length === 7 ? 'يوميًا' : orderedDays().filter((d) => days.includes(d)).map((d) => DAY_LONG[d]).join('، '));
   const habitLabel = (h) => `${h.emoji} ${h.name}`;
 
@@ -1120,15 +1255,17 @@
             const name = String(r[col.name] ?? '').trim();
             if (!name) return;
             const color = String(col.color ? r[col.color] : '').trim();
+            const type = parseType(col.type ? r[col.type] : '');
             register({
               id: (col.id && String(r[col.id]).trim()) || uid() + i,
+              type,
               name,
               emoji: (col.emoji && String(r[col.emoji]).trim()) || '✨',
               color: /^#[0-9a-f]{6}$/i.test(color) ? color.toUpperCase() : COLORS[i % COLORS.length],
-              days: parseDays(col.days ? r[col.days] : ''),
+              days: type === 'quit' ? [...ALL_DAYS] : parseDays(col.days ? r[col.days] : ''),
               stack: col.stack ? String(r[col.stack]).trim().replace(/^بعد\s+(أن\s+)?/, '') : '',
               cue: col.cue ? String(r[col.cue]).trim() : '',
-              mini: col.mini ? String(r[col.mini]).trim() : '',
+              mini: col.mini && type !== 'quit' ? String(r[col.mini]).trim() : '',
               identity: col.identity ? String(r[col.identity]).trim().replace(/^أنا\s+(شخص\s+)?/, '') : '',
               created: (col.created && parseDateCell(r[col.created])) || null,
             });
@@ -1138,6 +1275,7 @@
     }
 
     const put = (k, h, st) => { if (k && h && st) (log[k] = log[k] || {})[h.id] = st; };
+    const mark = (h, v) => (isQuit(h) ? (parseSlip(v) ? 'slip' : null) : parseStatus(v));
 
     // 2) السجل (صيغة طويلة)
     const ls = findSheet(wb, ['السجل', 'log']);
@@ -1153,10 +1291,10 @@
             const k = parseDateCell(r[c.date]);
             let h = resolve(c.name ? r[c.name] : '', c.id ? r[c.id] : '');
             if (!h && c.name && String(r[c.name]).trim()) {
-              h = { id: uid() + habits.length, name: String(r[c.name]).trim(), emoji: '✨', color: COLORS[habits.length % COLORS.length], days: [...ALL_DAYS], stack: '', cue: '', mini: '', identity: '', created: null };
+              h = { id: uid() + habits.length, type: 'build', name: String(r[c.name]).trim(), emoji: '✨', color: COLORS[habits.length % COLORS.length], days: [...ALL_DAYS], stack: '', cue: '', mini: '', identity: '', created: null };
               register(h);
             }
-            put(k, h, c.status ? parseStatus(r[c.status]) : 'done');
+            put(k, h, c.status ? mark(h, r[c.status]) : (isQuit(h) ? null : 'done'));
           }
         }
       }
@@ -1164,7 +1302,7 @@
 
     // 3) جدول عريض (تاريخ + عمود لكل عادة) — احتياطي
     if (!usedLog) {
-      const order = ['الجدول', 'المتابعة', 'tracker'];
+      const order = ['الجدول', 'المتابعة', 'tracker', 'السجل', 'log'];
       let ts = findSheet(wb, order);
       if (!ts) {
         ts = wb.SheetNames.map((n) => wb.Sheets[n]).find((s) => {
@@ -1183,14 +1321,14 @@
               let h = resolve(hc);
               if (!h) {
                 const m = String(hc).trim().match(/^(\p{Extended_Pictographic}[️‍\p{Extended_Pictographic}]*)\s*(.+)$/u);
-                h = { id: uid() + habits.length, name: m ? m[2].trim() : String(hc).trim(), emoji: m ? m[1] : '✨', color: COLORS[habits.length % COLORS.length], days: [...ALL_DAYS], stack: '', cue: '', mini: '', identity: '', created: null };
+                h = { id: uid() + habits.length, type: 'build', name: m ? m[2].trim() : String(hc).trim(), emoji: m ? m[1] : '✨', color: COLORS[habits.length % COLORS.length], days: [...ALL_DAYS], stack: '', cue: '', mini: '', identity: '', created: null };
                 register(h);
               }
               map.set(hc, h);
             });
             for (const r of rows) {
               const k = parseDateCell(r[dateCol]);
-              for (const [hc, h] of map) put(k, h, parseStatus(r[hc]));
+              for (const [hc, h] of map) put(k, h, mark(h, r[hc]));
             }
           }
         }
@@ -1208,103 +1346,197 @@
     return { habits, log, logCount };
   }
 
-  function exportExcel() {
-    if (typeof XLSX === 'undefined') return toast('تعذّر تحميل مكتبة Excel');
-    const wb = XLSX.utils.book_new();
-    const t = todayKey();
-    const habits = state.habits;
+  /* ---------- كاتب xlsx مصغّر ----------
+   * يكتب الحد الأدنى الذي يحتاجه Excel فقط، ويضغطه بضغط المتصفح الأصلي.
+   * الحجم: نحو 10–15 مرة أصغر من ملفات SheetJS الافتراضية.
+   */
+  const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const H_HEAD = ['العادة', 'النوع', 'الرمز', 'اللون', 'الأيام', 'بعد أن (أو البديل)', 'متى وأين', 'النسخة المصغرة', 'الهوية (أنا شخص…)', 'تاريخ البدء'];
+  const xmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  const colName = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const excelSerial = (k) => daysBetween('1899-12-30', k);
+  const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const STYLES_XML = `${XML_HEAD}<styleSheet xmlns="${NS_MAIN}"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
-    // الجدول
-    const start = earliestStart();
-    const grid = [['التاريخ', 'اليوم', ...habits.map(habitLabel), 'المنجز', 'النسبة']];
-    for (let k = t; k >= start; k = addDays(k, -1)) {
-      let d = 0, n = 0;
-      const cells = habits.map((h) => {
-        const st = statusOf(h, k);
-        if (st) { d++; n++; return st === 'mini' ? '½' : '✓'; }
-        if (!scheduled(h, k)) return '';
-        n++;
-        return k === t ? '' : '✗';
+  function xlsxParts(sheets) {
+    const sst = [], sstIdx = new Map();
+    let sstCount = 0;
+    const si = (str) => { sstCount++; let i = sstIdx.get(str); if (i === undefined) { i = sst.length; sst.push(str); sstIdx.set(str, i); } return i; };
+    const sheetXml = sheets.map((sh) => {
+      let x = `${XML_HEAD}<worksheet xmlns="${NS_MAIN}"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`;
+      if (sh.widths) x += `<cols>${sh.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`;
+      x += '<sheetData>';
+      sh.rows.forEach((row, r) => {
+        let cells = '';
+        row.forEach((v, c) => {
+          if (v === null || v === undefined || v === '') return;
+          const ref = colName(c) + (r + 1);
+          const s = r === 0 ? ' s="2"' : (c === sh.dateCol && typeof v === 'number' ? ' s="1"' : '');
+          cells += typeof v === 'number' ? `<c r="${ref}"${s}><v>${v}</v></c>` : `<c r="${ref}"${s} t="s"><v>${si(String(v))}</v></c>`;
+        });
+        if (cells) x += `<row r="${r + 1}">${cells}</row>`;
       });
-      grid.push([k, DAY_LONG[dowOf(k)], ...cells, n ? `${d}/${n}` : '', n ? Math.round((d / n) * 100) / 100 : '']);
-    }
-    const wsG = XLSX.utils.aoa_to_sheet(grid);
-    wsG['!cols'] = [{ wch: 12 }, { wch: 10 }, ...habits.map((h) => ({ wch: Math.max(10, h.name.length + 4) })), { wch: 8 }, { wch: 8 }];
-    for (let r = 1; r < grid.length; r++) {
-      const ref = XLSX.utils.encode_cell({ r, c: grid[0].length - 1 });
-      if (wsG[ref] && typeof wsG[ref].v === 'number') wsG[ref].z = '0%';
-    }
-
-    // العادات
-    const hRows = [['المعرف', 'العادة', 'الرمز', 'اللون', 'الأيام', 'بعد أن', 'متى وأين', 'النسخة المصغرة', 'الهوية (أنا شخص…)', 'تاريخ البدء']];
-    habits.forEach((h) => hRows.push([h.id, h.name, h.emoji, h.color, daysText(h.days), h.stack, h.cue, h.mini, h.identity, h.created]));
-    const wsH = XLSX.utils.aoa_to_sheet(hRows);
-    wsH['!cols'] = [{ wch: 14 }, { wch: 18 }, { wch: 6 }, { wch: 9 }, { wch: 22 }, { wch: 20 }, { wch: 22 }, { wch: 22 }, { wch: 20 }, { wch: 12 }];
-
-    // السجل
-    const lRows = [['التاريخ', 'العادة', 'الحالة', 'المعرف']];
-    Object.keys(state.log).sort().reverse().forEach((k) => {
-      habits.forEach((h) => { const st = state.log[k][h.id]; if (st) lRows.push([k, h.name, st === 'mini' ? 'مصغرة' : 'تم', h.id]); });
+      return x + '</sheetData></worksheet>';
     });
-    const wsL = XLSX.utils.aoa_to_sheet(lRows);
-    wsL['!cols'] = [{ wch: 12 }, { wch: 18 }, { wch: 8 }, { wch: 14 }];
-
-    // الملخص
-    const sRows = [['العادة', 'مرات مجدولة', 'أنجزت', 'فاتتك', 'النسبة', 'السلسلة الحالية', 'أفضل سلسلة', `رحلة ${AUTOMATICITY_DAYS} يومًا`]];
-    habits.forEach((h) => {
-      const s = rangeStats(h.created, t, [h]);
-      const tot = totalDone(h);
-      sRows.push([h.name, s.total, s.done, s.missed, s.total ? Math.round((s.done / s.total) * 100) / 100 : 0, currentStreak(h), bestStreak(h), `${Math.min(tot, AUTOMATICITY_DAYS)}/${AUTOMATICITY_DAYS}`]);
-    });
-    const all = rangeStats(start, t);
-    sRows.push([], ['الإجمالي', all.total, all.done, all.missed, all.total ? Math.round((all.done / all.total) * 100) / 100 : 0]);
-    const wsS = XLSX.utils.aoa_to_sheet(sRows);
-    wsS['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 14 }, { wch: 12 }, { wch: 14 }];
-    for (let r = 1; r < sRows.length; r++) { const ref = XLSX.utils.encode_cell({ r, c: 4 }); if (wsS[ref] && typeof wsS[ref].v === 'number') wsS[ref].z = '0%'; }
-
-    XLSX.utils.book_append_sheet(wb, wsG, 'الجدول');
-    XLSX.utils.book_append_sheet(wb, wsH, 'العادات');
-    XLSX.utils.book_append_sheet(wb, wsL, 'السجل');
-    XLSX.utils.book_append_sheet(wb, wsS, 'الملخص');
-    saveWorkbook(wb, `habits-${t}.xlsx`);
-    state.settings.lastExport = new Date().toISOString();
-    save();
-    toast('تم التصدير ✓', 'احفظ الملف في مكان آمن');
-    if (ui.tab === 'more') render();
+    const n = sheets.length;
+    const T = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+    const CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
+    return [
+      ['[Content_Types].xml', `${XML_HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}sheet.main+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${CT}worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="${CT}styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${CT}sharedStrings+xml"/></Types>`],
+      ['_rels/.rels', `${XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${T}officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ['xl/workbook.xml', `${XML_HEAD}<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_REL}"><bookViews><workbookView/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+      ['xl/_rels/workbook.xml.rels', `${XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${T}worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${n + 1}" Type="${T}styles" Target="styles.xml"/><Relationship Id="rId${n + 2}" Type="${T}sharedStrings" Target="sharedStrings.xml"/></Relationships>`],
+      ['xl/styles.xml', STYLES_XML],
+      ...sheetXml.map((x, i) => [`xl/worksheets/sheet${i + 1}.xml`, x]),
+      ['xl/sharedStrings.xml', `${XML_HEAD}<sst xmlns="${NS_MAIN}" count="${sstCount}" uniqueCount="${sst.length}">${sst.map((s) => `<si><t${/^\s|\s$/.test(s) ? ' xml:space="preserve"' : ''}>${xmlEsc(s)}</t></si>`).join('')}</sst>`],
+    ];
   }
 
-  function saveWorkbook(wb, filename) {
-    wb.Workbook = { Views: [{ RTL: true }] };
-    const data = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
-    const blob = new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  const crc32 = (u8) => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  async function deflateRaw(u8) {
+    if (typeof CompressionStream === 'undefined') return null;
+    try {
+      const s = new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(s).arrayBuffer());
+    } catch { return null; }
+  }
+  async function zipFiles(entries) {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    const local = [], central = [];
+    let offset = 0;
+    for (const [name, text] of entries) {
+      const nameB = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+      const def = await deflateRaw(data);
+      const z = !!def && def.length < data.length;
+      const body = z ? def : data;
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, z ? 8 : 0, true);
+      h.setUint16(10, dosTime, true); h.setUint16(12, dosDate, true); h.setUint32(14, crc, true);
+      h.setUint32(18, body.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nameB.length, true);
+      local.push(new Uint8Array(h.buffer), nameB, body);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, z ? 8 : 0, true);
+      c.setUint16(12, dosTime, true); c.setUint16(14, dosDate, true); c.setUint32(16, crc, true);
+      c.setUint32(20, body.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nameB.length, true);
+      c.setUint32(42, offset, true);
+      central.push(new Uint8Array(c.buffer), nameB);
+      offset += 30 + nameB.length + body.length;
+    }
+    const cdSize = central.reduce((a, b) => a + b.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, entries.length, true); e.setUint16(10, entries.length, true);
+    e.setUint32(12, cdSize, true); e.setUint32(16, offset, true);
+    return new Blob([...local, ...central, new Uint8Array(e.buffer)], { type: XLSX_MIME });
+  }
+  const makeXlsx = (sheets) => zipFiles(xlsxParts(sheets));
+
+  // على الجوال: قائمة المشاركة (حفظ في الملفات، iCloud، واتساب…). على الكمبيوتر: تنزيل مباشر.
+  async function deliverFile(blob, filename) {
+    try {
+      const file = new File([blob], filename, { type: XLSX_MIME });
+      if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return true;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return false;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+    return true;
+  }
+  const fmtSize = (n) => (n < 1024 ? `${n} بايت` : `${Math.round(n / 1024)} KB`);
+
+  function exportNames() {
+    const used = new Set(), m = new Map();
+    for (const h of state.habits) {
+      const base = h.name.trim() || 'عادة';
+      let n = base, i = 2;
+      while (used.has(normH(n))) n = `${base} ${i++}`;
+      used.add(normH(n)); m.set(h.id, n);
+    }
+    return m;
   }
 
-  function downloadTemplate() {
-    const wb = XLSX.utils.book_new();
-    const hRows = [['المعرف', 'العادة', 'الرمز', 'اللون', 'الأيام', 'بعد أن', 'متى وأين', 'النسخة المصغرة', 'الهوية (أنا شخص…)', 'تاريخ البدء']];
-    TEMPLATES.slice(0, 3).forEach((t, i) => hRows.push(['', t.name, t.emoji, t.color, i === 2 ? 'السبت، الاثنين، الأربعاء' : 'يوميًا', t.stack, t.cue, t.mini, t.identity, todayKey()]));
-    const wsH = XLSX.utils.aoa_to_sheet(hRows);
-    wsH['!cols'] = [{ wch: 10 }, { wch: 18 }, { wch: 6 }, { wch: 9 }, { wch: 26 }, { wch: 20 }, { wch: 22 }, { wch: 22 }, { wch: 20 }, { wch: 12 }];
-    const wsL = XLSX.utils.aoa_to_sheet([['التاريخ', 'العادة', 'الحالة'], [todayKey(), TEMPLATES[0].name, 'تم']]);
-    wsL['!cols'] = [{ wch: 12 }, { wch: 18 }, { wch: 8 }];
+  async function exportExcel() {
+    if (!state.habits.length) return toast('لا توجد عادات للتصدير بعد');
+    const t = todayKey();
+    const names = exportNames();
+    const hRows = [H_HEAD];
+    state.habits.forEach((h) => hRows.push([
+      names.get(h.id), h.type === 'quit' ? 'إقلاع' : 'بناء', h.emoji, h.color, h.type === 'quit' ? '' : daysText(h.days),
+      h.stack, h.cue, h.mini, h.identity, excelSerial(h.created),
+    ]));
+    // السجل: صف لكل يوم فيه حدث، وعمود لكل عادة. ✓ تم · ½ مصغرة · ✗ زلّة
+    const lRows = [['التاريخ', ...state.habits.map((h) => names.get(h.id))]];
+    Object.keys(state.log).sort().reverse().forEach((k) => {
+      let any = false;
+      const row = [excelSerial(k), ...state.habits.map((h) => {
+        const v = state.log[k][h.id];
+        const m = v === 'done' ? '✓' : v === 'mini' ? '½' : v === 'slip' ? '✗' : '';
+        if (m) any = true;
+        return m;
+      })];
+      if (any) lRows.push(row);
+    });
+    const blob = await makeXlsx([
+      { name: 'العادات', rows: hRows, widths: [16, 7, 6, 9, 22, 20, 20, 20, 18, 11], dateCol: 9 },
+      { name: 'السجل', rows: lRows, widths: [11, ...state.habits.map((h) => Math.min(18, Math.max(8, names.get(h.id).length + 2)))], dateCol: 0 },
+    ]);
+    const ok = await deliverFile(blob, `habits-${t}.xlsx`);
+    if (!ok) return;
+    state.settings.lastExport = new Date().toISOString();
+    state.settings.snoozeUntil = null;
+    save();
+    toast('تم التصدير ✓', `حجم الملف ${fmtSize(blob.size)} — بياناتك في أمان`);
+    render();
+  }
+
+  async function downloadTemplate() {
+    const today = excelSerial(todayKey());
+    const build = TEMPLATES.filter((x) => x.type !== 'quit').slice(0, 2);
+    const quit = TEMPLATES.find((x) => x.type === 'quit');
+    const hRows = [H_HEAD,
+      ...build.map((x, i) => [x.name, 'بناء', x.emoji, x.color, i ? 'السبت، الاثنين، الأربعاء' : 'يوميًا', x.stack, x.cue, x.mini, x.identity, today]),
+      [quit.name, 'إقلاع', quit.emoji, quit.color, '', quit.stack, quit.cue, '', quit.identity, today]];
+    const lRows = [['التاريخ', ...hRows.slice(1).map((r) => r[0])], [today, '✓', '½', '✗']];
     const help = [
       ['كيف تستخدم هذا القالب'],
-      ['1) ورقة «العادات»: سطر لكل عادة. العمود الوحيد الإلزامي هو «العادة». اترك «المعرف» فارغًا للعادات الجديدة.'],
-      ['2) «الأيام»: اكتب «يوميًا» أو أسماء الأيام مفصولة بفاصلة (السبت، الأحد…).'],
-      ['3) ورقة «السجل»: سطر لكل إنجاز — التاريخ بصيغة 2026-01-31، اسم العادة كما هو، والحالة «تم» أو «مصغرة».'],
+      ['1) ورقة «العادات»: سطر لكل عادة. العمود الإلزامي الوحيد هو «العادة». «النوع»: بناء أو إقلاع.'],
+      ['2) «الأيام»: اكتب «يوميًا» أو أسماء الأيام مفصولة بفاصلة. عادات الإقلاع يومية دائمًا.'],
+      ['3) ورقة «السجل»: صف لكل يوم، وعمود لكل عادة بنفس اسمها: ✓ تم · ½ نسخة مصغرة · ✗ زلّة (لعادات الإقلاع).'],
+      ['   اترك الخانة فارغة إن لم تُنجز العادة — أما عادات الإقلاع فالخانة الفارغة تعني يومًا نظيفًا.'],
       ['4) ثم من التطبيق: Excel ← استيراد من Excel.'],
-      ['بديل سريع: أي جدول فيه عمود «التاريخ» وعمود لكل عادة (ضع ✓ أو 1 للإنجاز) يمكن استيراده مباشرة.'],
     ];
-    const wsI = XLSX.utils.aoa_to_sheet(help);
-    wsI['!cols'] = [{ wch: 100 }];
-    XLSX.utils.book_append_sheet(wb, wsI, 'تعليمات');
-    XLSX.utils.book_append_sheet(wb, wsH, 'العادات');
-    XLSX.utils.book_append_sheet(wb, wsL, 'السجل');
-    saveWorkbook(wb, 'habits-template.xlsx');
+    const blob = await makeXlsx([
+      { name: 'تعليمات', rows: help, widths: [110] },
+      { name: 'العادات', rows: hRows, widths: [16, 7, 6, 9, 26, 20, 20, 20, 18, 11], dateCol: 9 },
+      { name: 'السجل', rows: lRows, widths: [11, 12, 12, 12], dateCol: 0 },
+    ]);
+    deliverFile(blob, 'habits-template.xlsx');
+  }
+
+  // تذكير النسخة الاحتياطية
+  function backupInfo() {
+    const every = Number(state.settings.backupEvery ?? 3);
+    if (!every || !state.habits.length) return { due: false };
+    const t = todayKey();
+    const le = state.settings.lastExport;
+    const since = le ? Math.max(0, daysBetween(keyOf(new Date(le)), t)) : Math.max(0, daysBetween(earliestStart(), t));
+    const snoozed = state.settings.snoozeUntil && state.settings.snoozeUntil > t;
+    return { due: since >= every && !snoozed, since, never: !le };
   }
 
   async function importFile(file) {
@@ -1318,8 +1550,8 @@
       const hasData = state.habits.length > 0;
       openSheet(`<div class="form">
         <h2>استيراد من Excel</h2>
-        <p class="lead">وجدت <b>${countHabits(parsed.habits.length)}</b> و<b class="num">${parsed.logCount}</b> تسجيل إنجاز في «${esc(file.name)}».</p>
-        <div class="list">${parsed.habits.slice(0, 8).map((h) => `<div class="manage" style="--c:${h.color}"><div class="emoji">${esc(h.emoji)}</div><div class="body"><div class="name">${esc(h.name)}</div><div class="cue">${daysText(h.days)}</div></div></div>`).join('')}
+        <p class="lead">وجدت <b>${countHabits(parsed.habits.length)}</b> و<b class="num">${parsed.logCount}</b> ${parsed.logCount === 1 ? 'تسجيل' : parsed.logCount <= 10 ? 'تسجيلات' : 'تسجيلًا'} في «${esc(file.name)}».</p>
+        <div class="list">${parsed.habits.slice(0, 8).map((h) => `<div class="manage" style="--c:${h.color}"><div class="emoji">${esc(h.emoji)}</div><div class="body"><div class="name">${esc(h.name)}</div><div class="cue">${isQuit(h) ? '🛡️ إقلاع' : daysText(h.days)}</div></div></div>`).join('')}
         ${parsed.habits.length > 8 ? `<p class="sub">و${parsed.habits.length - 8} أخرى…</p>` : ''}</div>
         <div class="form-actions" style="flex-direction:column">
           ${hasData ? `<button class="btn accent block" id="imp-merge">دمج مع بياناتي الحالية</button>
@@ -1393,12 +1625,13 @@
         save(); return render({ flip: true });
       }
       case 'period': ui.period = el.dataset.p; return render();
-      case 'export': return exportExcel();
+      case 'export': haptic(); return exportExcel();
+      case 'snooze': state.settings.snoozeUntil = addDays(todayKey(), 1); save(); toast('سأذكّرك غدًا 👍'); return render({ flip: true });
       case 'import': return $('#file-input').click();
       case 'template': return downloadTemplate();
       case 'setting': {
         const k = el.dataset.k; let v = el.dataset.v;
-        if (k === 'weekStart') v = Number(v);
+        if (k === 'weekStart' || k === 'backupEvery') v = Number(v);
         state.settings[k] = v; save();
         if (k === 'theme') applyTheme();
         if (k === 'sound' && v === 'on') tone(2);
@@ -1475,5 +1708,5 @@
   }
 
   // للاختبار
-  window.__adah = { get state() { return state; }, parseWorkbook, exportExcel };
+  window.__adah = { get state() { return state; }, parseWorkbook, exportExcel, makeXlsx };
 })();

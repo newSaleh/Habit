@@ -97,6 +97,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 
 /* ============ Headings ============ */
 .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.top.stack { display: block; }
+.top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.top-row .eyebrow { min-width: 0; }
 .eyebrow { font-size: 13px; color: var(--text-2); margin: 0; }
 .h1 { font-size: 30px; font-weight: 700; letter-spacing: -.01em; margin: 2px 0 0; line-height: 1.2; }
 .h2 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 26px 4px 10px; letter-spacing: .01em; }
@@ -110,6 +113,13 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .icon-btn, .streak-pill, .day, .tpl, .seg button, .chip, .rowlink, .manage .acts button { transition: transform .2s var(--spring), background .2s, color .2s; }
 .icon-btn:active, .streak-pill:active, .day:active, .tpl:active, .rowlink:active { transform: scale(.94); }
 .top-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.icon-btn.sm { width: 38px; height: 38px; color: var(--text-2); position: relative; }
+.icon-btn.sm svg { width: 18px; height: 18px; }
+.icon-btn.has-dot::after {
+  content: ""; position: absolute; top: 3px; inset-inline-end: 3px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--warn); box-shadow: 0 0 0 2px var(--surface); animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse { 50% { transform: scale(1.25); } }
 .streak-pill {
   height: 42px; padding: 0 14px 0 12px; border-radius: 99px; display: inline-flex; align-items: center; gap: 5px;
   background: var(--surface); box-shadow: var(--shadow); font-size: 16px; font-weight: 700; color: var(--text-3);
@@ -179,6 +189,10 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .banner.warn { background: var(--warn-soft); box-shadow: none; }
 .banner.warn strong { color: var(--warn); }
 .banner.fresh { background: var(--accent-soft); box-shadow: none; }
+.banner > div { flex: 1; min-width: 0; }
+.banner-acts { display: flex; gap: 8px; margin-top: 10px; }
+.btn.sm { height: 38px; padding: 0 14px; font-size: 13.5px; border-radius: 12px; }
+.btn.sm svg { width: 16px; height: 16px; }
 
 /* Habit rows */
 .list { display: flex; flex-direction: column; gap: 10px; }
@@ -206,6 +220,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .chip.flame { background: #FFF1E6; color: #B45309; }
 :root[data-theme="dark"] .chip.flame { background: #33210F; color: #FDBA74; }
 .chip.risk { background: var(--warn-soft); color: var(--warn); }
+.chip.shield { background: color-mix(in srgb, var(--c) 14%, var(--surface)); color: var(--text); }
 .chip.mini-btn { background: transparent; border: 1px dashed var(--line); color: var(--text-2); }
 .chip.mini-btn:hover { border-color: var(--text-3); }
 .chip.mini-on { background: color-mix(in srgb, var(--c) 18%, var(--surface)); color: var(--text); border: 0; }
@@ -228,6 +243,13 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .habit.done .emoji, .habit.mini .emoji { opacity: .7; }
 .habit .name { transition: color .3s; }
 .habit.pop .check { animation: pop .5s var(--spring); }
+/* عادات الإقلاع: النجاح هو الوضع الافتراضي */
+.habit.quit.done .name { color: var(--text); text-decoration: none; }
+.habit.quit.done .emoji { opacity: 1; }
+.habit.quit .check { border-radius: 16px; }
+.habit.quit.slip .check { border-color: var(--warn); border-style: dashed; }
+.habit.quit.slip .cue { color: var(--warn); }
+.habit.quit.slip .emoji { filter: grayscale(.6); opacity: .75; }
 @keyframes pop { 0% { transform: scale(.8); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
 
 .section-sep { display: flex; align-items: center; gap: 10px; margin: 22px 4px 10px; color: var(--text-3); font-size: 12.5px; font-weight: 500; }
@@ -317,6 +339,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .heat i.l3 { background: var(--heat-3); }
 .heat i.miss { background: var(--missed); }
 .heat i.na { background: transparent; }
+.heat i.slip { background: var(--warn); opacity: .75; }
+.quit-total { margin: 12px 2px 0; font-size: 13px; color: var(--text-2); }
+.quit-total b { color: var(--text); }
 
 /* ============ Habits management ============ */
 .manage { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 8px; background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); }
@@ -332,6 +357,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .templates { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .tpl { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); text-align: start; font-size: 14px; font-weight: 500; }
 .tpl span:first-child { font-size: 20px; }
+.tpl.q { background: color-mix(in srgb, var(--surface) 70%, var(--surface-2)); }
 
 /* ============ Sheet (modal) ============ */
 .sheet { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
@@ -356,6 +382,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 }
 
 .form h2 { font-size: 22px; margin: 0 0 14px; }
+.type-seg { margin-bottom: 14px; }
+.type-seg button { height: 40px; font-size: 14px; }
+.quit-why { margin: 8px 4px 0; font-size: 12.5px; color: var(--text-2); line-height: 1.5; }
 .name-row { display: flex; gap: 10px; align-items: center; }
 .name-emoji {
   width: 54px; height: 54px; border-radius: 17px; flex: none; display: grid; place-items: center; font-size: 27px;
@@ -438,6 +467,11 @@ details.more-fields .field .input, details.more-fields .input-prefix { backgroun
   text-align: center;
 }
 .toast small { display: block; font-weight: 400; opacity: .7; font-size: 12px; margin-top: 2px; }
+.toast.has-act { display: flex; align-items: center; gap: 14px; text-align: start; }
+.toast-act {
+  flex: none; padding: 8px 14px; border-radius: 11px; font-weight: 700; font-size: 13.5px;
+  color: var(--bg); background: color-mix(in srgb, var(--bg) 16%, transparent);
+}
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 14px) scale(.96); } }
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 80; width: 100%; height: 100%; }
 

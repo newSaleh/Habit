@@ -1,5 +1,5 @@
 // عامل خدمة بسيط: الشبكة أولًا، ثم النسخة المخزّنة عند انقطاع الاتصال.
-const CACHE = 'adah-v4';
+const CACHE = 'adah-v5';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'vendor/xlsx.core.min.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
