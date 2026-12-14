@@ -567,3 +567,17 @@ details.more-fields .field .input, details.more-fields .input-prefix { backgroun
   .h1 { font-size: 26px; }
   .streak-pill { padding: 0 11px 0 9px; }
 }
+
+/* الأرشيف */
+details.archive { margin-top: 18px; }
+details.archive summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; padding: 10px 4px; font-weight: 600; font-size: 14px; color: var(--text-2); }
+details.archive summary::-webkit-details-marker { display: none; }
+details.archive summary .num { background: var(--surface-2); color: var(--text-2); font-size: 12px; padding: 1px 8px; border-radius: 999px; }
+details.archive summary::after { content: "⌄"; margin-inline-start: auto; font-size: 18px; line-height: 1; transition: transform .2s; }
+details.archive[open] summary::after { transform: rotate(180deg); }
+details.archive .sub { margin: 0 4px 10px; font-size: 12.5px; }
+.manage.archived-row { cursor: default; opacity: .78; }
+.manage.archived-row .emoji { filter: grayscale(.5); }
+.manage.archived-row:active { transform: none; background: var(--surface); }
+.manage .acts .restore { width: auto; padding: 0 12px; font-size: 12.5px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; height: 32px; }
+.arch-btn { margin-top: 10px; color: var(--text-2); }

@@ -94,13 +94,17 @@
   /* ================= منطق العادات ================= */
   const habitById = (id) => state.habits.find((h) => h.id === id);
   // عادات الإقلاع: ✓ تلقائيًا كل يوم، إلا إن سُجّلت «زلّة»
+  // الأرشفة: العادة تتوقف من تاريخ الأرشفة، ويبقى سجلها السابق. فترات الأرشفة السابقة في h.off
+  const active = (h, k) => !(h.archived && k >= h.archived) && !(h.off || []).some(([a, b]) => k >= a && k < b);
+  const live = () => state.habits.filter((h) => !h.archived);
   const statusOf = (h, k) => {
+    if (!active(h, k)) return null;
     const v = state.log[k] && state.log[k][h.id];
     if (h.type === 'quit') return v === 'slip' || k < h.created || k > todayKey() ? null : v === 'mini' ? 'mini' : 'done';
     return v || null;
   };
   const isDone = (h, k) => !!statusOf(h, k);
-  const scheduled = (h, k) => k >= h.created && h.days.includes(dowOf(k));
+  const scheduled = (h, k) => k >= h.created && active(h, k) && h.days.includes(dowOf(k));
 
   function setStatus(h, k, st) {
     if (isQuit(h)) st = st === 'mini' ? 'mini' : st ? null : 'slip'; // ✓ نظيف · ½ ضمن الحد · ✗ زلّة
@@ -132,9 +136,9 @@
     if (isQuit(h)) {
       const t = todayKey();
       if (t < h.created) return 0;
-      let slips = 0;
-      for (const k in state.log) if (state.log[k][h.id] === 'slip' && k >= h.created && k <= t) slips++;
-      return daysBetween(h.created, t) + 1 - slips;
+      let n = 0; // الأيام النظيفة أو ضمن الحد، دون أيام الأرشفة والزلّات
+      for (let k = h.created; k <= t; k = addDays(k, 1)) if (isDone(h, k)) n++;
+      return n;
     }
     let n = 0;
     for (const k in state.log) if (state.log[k][h.id]) n++;
@@ -322,10 +326,10 @@
     const hour = new Date().getHours();
     const greet = hour < 12 ? 'صباح الخير' : 'مساء الخير';
 
-    if (!state.habits.length) return renderOnboarding(greet);
+    if (!live().length) return renderOnboarding(greet);
 
     const sched = state.habits.filter((h) => scheduled(h, k));
-    const extra = state.habits.filter((h) => !scheduled(h, k) && k >= h.created);
+    const extra = state.habits.filter((h) => !scheduled(h, k) && k >= h.created && active(h, k));
     const quits = sched.filter(isQuit);
     const open = sched.filter((h) => !isQuit(h) && !isDone(h, k));
     const closed = sched.filter((h) => !isQuit(h) && isDone(h, k));
@@ -519,6 +523,7 @@
       const label = fmt(fromKey(k), { weekday: 'short', day: 'numeric', month: 'short' });
       let title = label;
       if (k > t || k < h.created) cls = 'na';
+      else if (!active(h, k)) { cls = 'off'; title += ' · مؤرشفة'; }
       else if (isQuit(h)) { cls = st === 'mini' ? 'l2' : st ? 'l3' : 'slip'; title += st === 'mini' ? ' · ضمن الحد' : st ? ' · يوم نظيف' : ' · زلّة'; }
       else if (st === 'done') { cls = 'l3'; title += ' · تم'; }
       else if (st === 'mini') { cls = 'l1'; title += ' · نسخة مصغرة'; }
@@ -551,7 +556,7 @@
       }
     }
 
-    const cards = state.habits.map((h) => {
+    const cards = live().map((h) => {
       const hs = rangeStats(from, to, [h]);
       const hp = hs.total ? Math.round((hs.done / hs.total) * 100) : 0;
       const tot = totalDone(h);
@@ -644,25 +649,39 @@
 
   /* ================= العرض: إدارة العادات ================= */
   function renderHabits() {
-    const rows = state.habits.map((h, i) => {
+    const L = live(), arch = state.habits.filter((h) => h.archived);
+    const rows = L.map((h, i) => {
       const days = isQuit(h) ? '🛡️ إقلاع' : h.days.length === 7 ? 'يوميًا' : orderedDays().filter((d) => h.days.includes(d)).map((d) => DAY_SHORT[d]).join('، ');
       return `<div class="manage" data-act="edit" data-id="${h.id}" role="button" tabindex="0" aria-label="تعديل ${esc(h.name)}" data-flip="${h.id}" style="--c:${h.color};--i:${i}">
         <div class="emoji">${esc(h.emoji)}</div>
         <div class="body"><div class="name">${esc(h.name)}</div><div class="cue">${days}${h.stack ? ` · ${isQuit(h) ? 'البديل' : 'بعد أن'} ${esc(h.stack)}` : ''}</div></div>
         <div class="acts" data-act="none">
           <button data-act="up" data-id="${h.id}" aria-label="أعلى" ${i === 0 ? 'aria-disabled="true" style="opacity:.3"' : ''}>${ICON.up}</button>
-          <button data-act="down" data-id="${h.id}" aria-label="أسفل" ${i === state.habits.length - 1 ? 'aria-disabled="true" style="opacity:.3"' : ''}>${ICON.down}</button>
+          <button data-act="down" data-id="${h.id}" aria-label="أسفل" ${i === L.length - 1 ? 'aria-disabled="true" style="opacity:.3"' : ''}>${ICON.down}</button>
           <button data-act="delete" data-id="${h.id}" aria-label="حذف">${ICON.trash}</button>
         </div>
       </div>`;
     }).join('');
+    const archRows = arch.map((h) => `<div class="manage archived-row" data-flip="${h.id}" style="--c:${h.color}">
+        <div class="emoji">${esc(h.emoji)}</div>
+        <div class="body"><div class="name">${esc(h.name)}</div><div class="cue">مؤرشفة منذ ${fmt(fromKey(h.archived), { day: 'numeric', month: 'long' })} · ${totalDone(h)} ${isQuit(h) ? 'يوم نظيف' : 'إنجاز'}</div></div>
+        <div class="acts" data-act="none">
+          <button class="restore" data-act="restore" data-id="${h.id}">استعادة</button>
+          <button data-act="delete" data-id="${h.id}" aria-label="حذف">${ICON.trash}</button>
+        </div>
+      </div>`).join('');
     return `
       <header class="top fade-in">
-        <div><p class="eyebrow">${state.habits.length ? countHabits(state.habits.length) : 'لا عادات بعد'}</p><h1 class="h1">عاداتي</h1></div>
+        <div><p class="eyebrow">${L.length ? countHabits(L.length) : 'لا عادات بعد'}</p><h1 class="h1">عاداتي</h1></div>
         <button class="icon-btn" data-act="add" aria-label="إضافة عادة">${ICON.plus}</button>
       </header>
-      ${state.habits.length ? `<div class="list">${rows}</div>` : ''}
+      ${L.length ? `<div class="list">${rows}</div>` : ''}
       <button class="btn accent block" data-act="add" style="margin-top:14px">${ICON.plus} عادة جديدة</button>
+      ${arch.length ? `<details class="archive" ${ui.archOpen ? 'open' : ''}>
+        <summary>🗄️ المؤرشفة <span class="num">${arch.length}</span></summary>
+        <p class="sub">لا تظهر في يومك ولا تُحسب عليك، وسجلها محفوظ. استعدها متى شئت.</p>
+        <div class="list">${archRows}</div>
+      </details>` : ''}
       ${(() => { const g = tplGrid((t) => !isQuit(t), state.habits.length); return g ? `<h2 class="h2">أو ابدأ من قالب</h2>${g}` : ''; })()}
       ${(() => { const g = tplGrid(isQuit, state.habits.length + 4); return g ? `<h2 class="h2">أو أقلع عن عادة</h2>${g}` : ''; })()}
     `;
@@ -761,7 +780,7 @@
   function updateBadge() {
     const c = dayCounts(todayKey());
     const left = Math.max(0, c.total - c.done);
-    document.title = left && state.habits.length ? `(${left}) عادة` : 'عادة — متابعة العادات';
+    document.title = left && live().length ? `(${left}) عادة` : 'عادة — متابعة العادات';
     try {
       if ('setAppBadge' in navigator) (left ? navigator.setAppBadge(left) : navigator.clearAppBadge()).catch(() => {});
     } catch { /* غير مدعوم */ }
@@ -1145,9 +1164,12 @@
         <button type="submit" class="btn accent">${isEdit ? 'حفظ' : 'إضافة'}</button>
         <button type="button" class="btn ghost" data-close>إلغاء</button>
       </div>
+      ${isEdit ? `<button type="button" class="btn ghost block arch-btn" id="f-archive">🗄️ أرشفة العادة</button>
+      <p class="why" style="text-align:center">تختفي من يومك دون أن تفقد سجلها، ويمكنك استعادتها لاحقًا.</p>` : ''}
     </form>`;
 
     const form = $('#habit-form');
+    if ($('#f-archive')) $('#f-archive').onclick = () => { closeSheet(); archiveHabit(h.id); };
     form.addEventListener('click', (e) => {
       const b = e.target.closest('button[type="button"]'); if (!b) return;
       if (b.dataset.type && b.dataset.type !== draft.type) {
@@ -1211,6 +1233,8 @@
     mini: ['النسخة المصغرة', 'المصغرة', 'الحد المسموح', 'mini', 'tiny', 'limit'],
     identity: ['الهوية', 'أنا شخص', 'identity'],
     created: ['تاريخ البدء', 'البدء', 'created', 'start'],
+    archived: ['مؤرشفة منذ', 'مؤرشفة', 'archived'],
+    off: ['فترات الأرشفة', 'paused'],
   };
   const L_COLS = { date: ['التاريخ', 'date', 'day'], name: ['العادة', 'habit', 'name'], status: ['الحالة', 'status', 'done'], id: ['المعرف', 'id'] };
   const NON_HABIT_COLS = ['التاريخ', 'اليوم', 'المنجز', 'النسبة', 'date', 'day', 'weekday', 'total', 'ملاحظات', 'notes'];
@@ -1264,6 +1288,13 @@
     if (v === false || v === 0) return true;
     return ['✗', '✘', '×', 'x', 'زلة', 'slip', 'لا', 'no', '0', 'false'].includes(normH(v));
   }
+  function parseArchive(a, off) {
+    const o = {};
+    const ak = parseDateCell(a); if (ak) o.archived = ak;
+    const pairs = [...String(off || '').matchAll(/(\d{4}-\d{2}-\d{2})\D+?(\d{4}-\d{2}-\d{2})/g)].map((m) => [m[1], m[2]]);
+    if (pairs.length) o.off = pairs;
+    return o;
+  }
   const daysText = (days) => (days.length === 7 ? 'يوميًا' : orderedDays().filter((d) => days.includes(d)).map((d) => DAY_LONG[d]).join('، '));
   const habitLabel = (h) => `${h.emoji} ${h.name}`;
 
@@ -1305,6 +1336,7 @@
               mini: col.mini ? String(r[col.mini]).trim() : '',
               identity: col.identity ? String(r[col.identity]).trim().replace(/^أنا\s+(شخص\s+)?/, '') : '',
               created: (col.created && parseDateCell(r[col.created])) || null,
+              ...parseArchive(col.archived ? r[col.archived] : '', col.off ? r[col.off] : ''),
             });
           });
         }
@@ -1388,7 +1420,7 @@
    * الحجم: نحو 10–15 مرة أصغر من ملفات SheetJS الافتراضية.
    */
   const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  const H_HEAD = ['العادة', 'النوع', 'الرمز', 'اللون', 'الأيام', 'بعد أن (أو البديل)', 'متى وأين', 'المصغرة أو الحد المسموح', 'الهوية (أنا شخص…)', 'تاريخ البدء'];
+  const H_HEAD = ['العادة', 'النوع', 'الرمز', 'اللون', 'الأيام', 'بعد أن (أو البديل)', 'متى وأين', 'المصغرة أو الحد المسموح', 'الهوية (أنا شخص…)', 'تاريخ البدء', 'مؤرشفة منذ', 'فترات الأرشفة'];
   const xmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
   const colName = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
   const excelSerial = (k) => daysBetween('1899-12-30', k);
@@ -1513,6 +1545,7 @@
     state.habits.forEach((h) => hRows.push([
       names.get(h.id), h.type === 'quit' ? 'إقلاع' : 'بناء', h.emoji, h.color, h.type === 'quit' ? '' : daysText(h.days),
       h.stack, h.cue, h.mini, h.identity, excelSerial(h.created),
+      h.archived || '', (h.off || []).map(([a, b]) => `${a} إلى ${b}`).join('، '),
     ]));
     // السجل: صف لكل يوم فيه حدث، وعمود لكل عادة. ✓ تم · ½ مصغرة · ✗ زلّة
     const lRows = [['التاريخ', ...state.habits.map((h) => names.get(h.id))]];
@@ -1527,7 +1560,7 @@
       if (any) lRows.push(row);
     });
     const blob = await makeXlsx([
-      { name: 'العادات', rows: hRows, widths: [16, 7, 6, 9, 22, 20, 20, 20, 18, 11], dateCol: 9 },
+      { name: 'العادات', rows: hRows, widths: [16, 7, 6, 9, 22, 20, 20, 20, 18, 11, 11, 24], dateCol: 9 },
       { name: 'السجل', rows: lRows, widths: [11, ...state.habits.map((h) => Math.min(18, Math.max(8, names.get(h.id).length + 2)))], dateCol: 0 },
     ]);
     return blob;
@@ -1696,6 +1729,8 @@
       if (ex) {
         idMap.set(h.id, ex.id);
         if (h.created < ex.created) ex.created = h.created;
+        if (h.archived && !ex.archived) ex.archived = h.archived;
+        if (h.off && !ex.off) ex.off = h.off;
       } else {
         state.habits.push(h); idMap.set(h.id, h.id);
       }
@@ -1708,6 +1743,22 @@
   }
 
   /* ================= ربط الأحداث ================= */
+  function archiveHabit(id) {
+    const h = habitById(id); if (!h || h.archived) return;
+    h.archived = todayKey();
+    ui.archOpen = true;
+    save(); haptic(); render({ flip: true }); updateBadge();
+    toast('أُرشفت العادة 🗄️', 'سجلها محفوظ في «المؤرشفة» أسفل صفحة العادات', { label: 'تراجع', fn: () => restoreHabit(id, true) });
+  }
+  function restoreHabit(id, undo = false) {
+    const h = habitById(id); if (!h || !h.archived) return;
+    // الأيام التي قضتها مؤرشفة لا تُحسب عليك ولا تكسر السلسلة
+    if (h.archived < todayKey()) h.off = [...(h.off || []), [h.archived, todayKey()]];
+    delete h.archived;
+    save(); haptic(); render({ flip: true }); updateBadge();
+    toast(undo ? 'تم التراجع' : 'عادت العادة إلى يومك 🌱', undo ? '' : 'أيام الأرشفة لا تُحسب عليك');
+  }
+
   function shiftWeek(dir) {
     const t = todayKey();
     if (dir === 'today') { ui.weekOff = 0; ui.weekAnim = ''; ui.date = t; haptic(); return render({ enter: true }); }
@@ -1726,6 +1777,7 @@
     render();
     ui.weekAnim = '';
   }
+  document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.archive')) ui.archOpen = e.target.open; }, true);
   // السحب على شريط الأيام: الأيام الأقدم على اليمين، فالسحب لليسار يكشفها
   let wkTouch = null;
   document.addEventListener('touchstart', (e) => {
@@ -1757,21 +1809,26 @@
       case 'add': return openForm(null);
       case 'tpl': return openForm(null, TEMPLATES[Number(el.dataset.i)]);
       case 'edit': return openForm(habitById(el.dataset.id));
+      case 'restore': return restoreHabit(el.dataset.id);
       case 'delete': {
         const h = habitById(el.dataset.id);
-        return confirmSheet({
+        confirmSheet({
           title: `حذف «${esc(h.name)}»؟`, text: `سيُحذف سجلّها بالكامل (${totalDone(h)} إنجاز). لا يمكن التراجع — يمكنك تصدير نسخة Excel أولًا.`,
           ok: 'حذف', danger: true,
+          extra: h.archived ? '' : `<button class="btn ghost block" id="c-archive" style="margin-top:4px">🗄️ أرشفها بدلًا من ذلك واحتفظ بسجلها</button>`,
           onOk: () => {
             state.habits = state.habits.filter((x) => x.id !== h.id);
             for (const k in state.log) { delete state.log[k][h.id]; if (!Object.keys(state.log[k]).length) delete state.log[k]; }
             save(); render({ flip: true }); toast('حُذفت العادة');
           },
         });
+        if ($('#c-archive')) $('#c-archive').onclick = () => { closeSheet(); archiveHabit(h.id); };
+        return;
       }
       case 'up': case 'down': {
         const i = state.habits.findIndex((x) => x.id === el.dataset.id);
-        const j = act === 'up' ? i - 1 : i + 1;
+        let j = act === 'up' ? i - 1 : i + 1;
+        while (j >= 0 && j < state.habits.length && state.habits[j].archived) j += act === 'up' ? -1 : 1; // نتخطى المؤرشفة
         if (j < 0 || j >= state.habits.length) return;
         [state.habits[i], state.habits[j]] = [state.habits[j], state.habits[i]];
         save(); return render({ flip: true });
