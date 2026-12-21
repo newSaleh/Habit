@@ -70,7 +70,7 @@
   }
 
   /* ================= الحالة ================= */
-  const defaultState = () => ({ v: 1, habits: [], log: {}, settings: { weekStart: 6, theme: 'auto', sound: 'on', backupEvery: 3, lastExport: null, snoozeUntil: null, saveMode: 'share', shortcutName: 'حفظ عادة' } });
+  const defaultState = () => ({ v: 1, habits: [], log: {}, settings: { weekStart: 6, theme: 'auto', sound: 'on', backupEvery: 3, lastExport: null, snoozeUntil: null, saveMode: 'share', shortcutName: 'حفظ عادة', tipsOff: [] } });
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(STORE));
@@ -266,8 +266,9 @@
     const st = statusOf(h, k);
     const clean = !!st;
     const streak = currentStreak(h);
-    const sub = st === 'mini' ? `ضمن حدّك المسموح — ضبط نفس حقيقي` : clean
-      ? (h.stack ? `عند الرغبة: ${h.stack}` : (isToday ? 'يومك نظيف — اضغط فقط إن فعلتها' : 'كان يومًا نظيفًا'))
+    // عنوان القسم يقول «اضغط فقط إن فعلتها»، فلا نكرره في كل صف: نعرض البديل أو الهوية
+    const sub = st === 'mini' ? 'ضمن حدّك المسموح — ضبط نفس حقيقي' : clean
+      ? (h.stack ? `عند الرغبة: ${h.stack}` : h.identity ? `أنا شخص ${h.identity}` : (isToday ? '' : 'كان يومًا نظيفًا'))
       : 'زلّة — لا بأس، المهم ألا تتكرر';
     const cs = [];
     if (clean && streak > 0) cs.push(`<span class="chip shield">🛡️ <span class="num">${streak}</span> ${streak === 1 ? 'يوم نظيف' : streak === 2 ? 'يومان نظيفان' : streak <= 10 ? 'أيام نظيفة' : 'يومًا نظيفًا'}</span>`);
@@ -282,7 +283,7 @@
       <div class="emoji">${esc(h.emoji)}</div>
       <div class="body">
         <p class="name">${esc(h.name)}</p>
-        <p class="cue">${esc(sub)}</p>
+        ${sub ? `<p class="cue">${esc(sub)}</p>` : ''}
         ${chips}
       </div>
       <span class="check" aria-hidden="true">${ICON.check}</span>
@@ -391,7 +392,20 @@
       if (freshWeek || freshMonth) {
         banners += `<div class="banner fresh fade-in"><span class="bi">🌅</span><div>
           <strong>بداية ${freshMonth ? 'شهر' : 'أسبوع'} جديد</strong>
-          <p>صفحة نظيفة. اجعل ${freshMonth ? 'هذا الشهر' : 'هذا الأسبوع'} أفضل ما مضى.</p>
+          <p>${recap(freshMonth)}صفحة نظيفة. اجعل ${freshMonth ? 'هذا الشهر' : 'هذا الأسبوع'} أفضل ما مضى.</p>
+        </div></div>`;
+      }
+    }
+
+    // تلميح «بعد أن…»: أقوى ما يجعل العادة تلقائية هو ربطها بإشارة ثابتة
+    if (isToday && !banners) {
+      const off = state.settings.tipsOff || [];
+      const h = live().find((x) => !isQuit(x) && !x.stack && !off.includes(x.id) && daysBetween(x.created, t) >= 2);
+      if (h) {
+        banners += `<div class="banner cue-tip fade-in" style="--c:${h.color}"><span class="bi">🔗</span><div>
+          <strong>اربط «${esc(h.name)}» بشيء تفعله كل يوم</strong>
+          <p>«بعد أن أصلّي العشاء، أقرأ» — العادة المربوطة بإشارة ثابتة تصبح تلقائية أسرع.</p>
+          <div class="banner-acts"><button class="btn accent sm" data-act="cue-add" data-id="${h.id}">أضفها الآن</button><button class="btn ghost sm" data-act="cue-off" data-id="${h.id}">ليس الآن</button></div>
         </div></div>`;
       }
     }
@@ -434,6 +448,7 @@
       ${quits.length ? `<div class="section-sep" data-flip="h-quit">🛡️ أُقلع عنها · اضغط فقط إن فعلتها</div>${list(quits)}` : ''}
       ${closed.length ? `<div class="section-sep" data-flip="h-done">أُنجزت · <span class="num">${closed.length}</span></div>${list(closed)}` : ''}
       ${extra.length ? `<div class="section-sep" data-flip="h-extra">خارج الجدول اليوم · اختياري</div>${list(extra)}` : ''}
+      ${state.settings.lpUsed ? '' : '<p class="lp-hint" data-flip="lp-hint">💡 اضغط مطوّلًا على أي عادة لتفتح إعداداتها وملاحظاتها</p>'}
     `;
   }
 
@@ -1083,15 +1098,15 @@
 
   /* ---------- نموذج العادة ---------- */
   let draft = null;
-  function openForm(h, tpl) {
+  function openForm(h, tpl, focus = '') {
     const base = h || {
       id: null, type: 'build', name: '', emoji: EMOJIS[0], color: COLORS[state.habits.length % COLORS.length],
-      days: [...ALL_DAYS], stack: '', cue: '', mini: '', identity: '',
+      days: [...ALL_DAYS], stack: '', cue: '', mini: '', identity: '', notes: '',
     };
     draft = { type: 'build', ...base, ...(tpl || {}), days: [...(tpl?.days || base.days)] };
     const isEdit = !!h;
     openSheet('<div id="form-host"></div>');
-    paintForm(isEdit, h);
+    paintForm(isEdit, h, focus);
   }
 
   function readDraftInputs() {
@@ -1101,9 +1116,10 @@
     if (v('#f-cue') !== undefined) draft.cue = v('#f-cue');
     if (v('#f-mini') !== undefined) draft.mini = v('#f-mini');
     if (v('#f-id') !== undefined) draft.identity = v('#f-id');
+    if (v('#f-notes') !== undefined) draft.notes = v('#f-notes');
   }
 
-  function paintForm(isEdit, h) {
+  function paintForm(isEdit, h, focus = '') {
     const quit = draft.type === 'quit';
     const hasMore = !!(draft.cue || (!quit && draft.mini) || draft.identity);
     $('#form-host').innerHTML = `<form class="form" id="habit-form" autocomplete="off">
@@ -1160,15 +1176,31 @@
         </div>
       </details>
 
+      <div class="field notes-field">
+        <label for="f-notes">📝 ملاحظات</label>
+        <textarea class="input" id="f-notes" rows="3" maxlength="2000" placeholder="${quit ? 'ما الذي يثير الرغبة؟ ما الذي نجح معك؟' : 'أفكار، تقدّم، ما ينفعك وما لا ينفعك…'}">${esc(draft.notes || '')}</textarea>
+        ${isEdit ? '<p class="why">تُحفظ تلقائيًا وأنت تكتب.</p>' : ''}
+      </div>
+
       <div class="form-actions">
         <button type="submit" class="btn accent">${isEdit ? 'حفظ' : 'إضافة'}</button>
         <button type="button" class="btn ghost" data-close>إلغاء</button>
       </div>
       ${isEdit ? `<button type="button" class="btn ghost block arch-btn" id="f-archive">🗄️ أرشفة العادة</button>
-      <p class="why" style="text-align:center">تختفي من يومك دون أن تفقد سجلها، ويمكنك استعادتها لاحقًا.</p>` : ''}
+      <p class="why arch-why">تختفي من يومك دون أن تفقد سجلها، ويمكنك استعادتها لاحقًا.</p>` : ''}
     </form>`;
 
     const form = $('#habit-form');
+    const notes = $('#f-notes');
+    const grow = () => { notes.style.height = 'auto'; notes.style.height = `${Math.min(260, notes.scrollHeight + 2)}px`; };
+    grow();
+    notes.addEventListener('input', () => {
+      grow();
+      draft.notes = notes.value;
+      if (isEdit) { const hh = habitById(h.id); if (hh) { hh.notes = notes.value.trim(); save(); } }
+    });
+    if (focus === 'notes') setTimeout(() => notes.scrollIntoView({ block: 'center', behavior: 'smooth' }), 260);
+    if (focus === 'stack') setTimeout(() => { const f = $('#f-stack'); f.scrollIntoView({ block: 'center' }); f.focus(); }, 260);
     if ($('#f-archive')) $('#f-archive').onclick = () => { closeSheet(); archiveHabit(h.id); };
     form.addEventListener('click', (e) => {
       const b = e.target.closest('button[type="button"]'); if (!b) return;
@@ -1207,6 +1239,7 @@
         cue: draft.cue.trim(),
         mini: draft.mini.trim(),
         identity: draft.identity.trim().replace(/^أنا\s+(شخص\s+)?/, ''),
+        notes: (draft.notes || '').trim(),
       };
       if (isEdit) {
         Object.assign(habitById(h.id), data);
@@ -1235,6 +1268,7 @@
     created: ['تاريخ البدء', 'البدء', 'created', 'start'],
     archived: ['مؤرشفة منذ', 'مؤرشفة', 'archived'],
     off: ['فترات الأرشفة', 'paused'],
+    notes: ['ملاحظات', 'notes'],
   };
   const L_COLS = { date: ['التاريخ', 'date', 'day'], name: ['العادة', 'habit', 'name'], status: ['الحالة', 'status', 'done'], id: ['المعرف', 'id'] };
   const NON_HABIT_COLS = ['التاريخ', 'اليوم', 'المنجز', 'النسبة', 'date', 'day', 'weekday', 'total', 'ملاحظات', 'notes'];
@@ -1336,6 +1370,7 @@
               mini: col.mini ? String(r[col.mini]).trim() : '',
               identity: col.identity ? String(r[col.identity]).trim().replace(/^أنا\s+(شخص\s+)?/, '') : '',
               created: (col.created && parseDateCell(r[col.created])) || null,
+              notes: col.notes ? String(r[col.notes]).trim() : '',
               ...parseArchive(col.archived ? r[col.archived] : '', col.off ? r[col.off] : ''),
             });
           });
@@ -1420,7 +1455,7 @@
    * الحجم: نحو 10–15 مرة أصغر من ملفات SheetJS الافتراضية.
    */
   const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  const H_HEAD = ['العادة', 'النوع', 'الرمز', 'اللون', 'الأيام', 'بعد أن (أو البديل)', 'متى وأين', 'المصغرة أو الحد المسموح', 'الهوية (أنا شخص…)', 'تاريخ البدء', 'مؤرشفة منذ', 'فترات الأرشفة'];
+  const H_HEAD = ['العادة', 'النوع', 'الرمز', 'اللون', 'الأيام', 'بعد أن (أو البديل)', 'متى وأين', 'المصغرة أو الحد المسموح', 'الهوية (أنا شخص…)', 'تاريخ البدء', 'مؤرشفة منذ', 'فترات الأرشفة', 'ملاحظات'];
   const xmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
   const colName = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
   const excelSerial = (k) => daysBetween('1899-12-30', k);
@@ -1545,7 +1580,7 @@
     state.habits.forEach((h) => hRows.push([
       names.get(h.id), h.type === 'quit' ? 'إقلاع' : 'بناء', h.emoji, h.color, h.type === 'quit' ? '' : daysText(h.days),
       h.stack, h.cue, h.mini, h.identity, excelSerial(h.created),
-      h.archived || '', (h.off || []).map(([a, b]) => `${a} إلى ${b}`).join('، '),
+      h.archived || '', (h.off || []).map(([a, b]) => `${a} إلى ${b}`).join('، '), h.notes || '',
     ]));
     // السجل: صف لكل يوم فيه حدث، وعمود لكل عادة. ✓ تم · ½ مصغرة · ✗ زلّة
     const lRows = [['التاريخ', ...state.habits.map((h) => names.get(h.id))]];
@@ -1560,7 +1595,7 @@
       if (any) lRows.push(row);
     });
     const blob = await makeXlsx([
-      { name: 'العادات', rows: hRows, widths: [16, 7, 6, 9, 22, 20, 20, 20, 18, 11, 11, 24], dateCol: 9 },
+      { name: 'العادات', rows: hRows, widths: [16, 7, 6, 9, 22, 20, 20, 20, 18, 11, 11, 24, 40], dateCol: 9 },
       { name: 'السجل', rows: lRows, widths: [11, ...state.habits.map((h) => Math.min(18, Math.max(8, names.get(h.id).length + 2)))], dateCol: 0 },
     ]);
     return blob;
@@ -1691,8 +1726,21 @@
     return { due: since >= every && !snoozed, since, never: !le };
   }
 
+  // مكتبة قراءة Excel كبيرة (500 KB)، فنحمّلها فقط عند الاستيراد لا عند فتح التطبيق
+  let xlsxLoading = null;
+  function loadXLSX() {
+    if (window.XLSX) return Promise.resolve();
+    return (xlsxLoading = xlsxLoading || new Promise((res, rej) => {
+      const sc = document.createElement('script');
+      sc.src = 'vendor/xlsx.core.min.js';
+      sc.onload = () => res(); sc.onerror = () => { xlsxLoading = null; rej(new Error('تعذّر تحميل قارئ Excel')); };
+      document.head.appendChild(sc);
+    }));
+  }
+
   async function importFile(file) {
     try {
+      await loadXLSX();
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { raw: true });
       const parsed = parseWorkbook(wb);
@@ -1731,6 +1779,7 @@
         if (h.created < ex.created) ex.created = h.created;
         if (h.archived && !ex.archived) ex.archived = h.archived;
         if (h.off && !ex.off) ex.off = h.off;
+        if (h.notes && !ex.notes) ex.notes = h.notes;
       } else {
         state.habits.push(h); idMap.set(h.id, h.id);
       }
@@ -1759,6 +1808,24 @@
     toast(undo ? 'تم التراجع' : 'عادت العادة إلى يومك 🌱', undo ? '' : 'أيام الأرشفة لا تُحسب عليك');
   }
 
+  // ملخص الفترة الماضية في لافتة البداية الجديدة: تعزيز لما نجح، وانطلاقة لما بعده
+  function recap(month) {
+    const t = todayKey();
+    const to = addDays(t, -1);
+    let from = addDays(t, -7);
+    if (month) { const d = fromKey(to); from = keyOf(new Date(d.getFullYear(), d.getMonth(), 1)); }
+    const all = rangeStats(from, to, live());
+    if (!all.total) return '';
+    const pct = Math.round((all.done / all.total) * 100);
+    let best = null;
+    for (const h of live()) {
+      const r = rangeStats(from, to, [h]);
+      if (r.total >= 3 && (!best || r.done / r.total > best.p)) best = { h, p: r.done / r.total, r };
+    }
+    const b = best && best.p > 0 ? ` أفضل عاداتك: ${esc(best.h.name)} (${best.r.done}/${best.r.total}).` : '';
+    return `${month ? 'الشهر' : 'الأسبوع'} الماضي أنجزت <b class="num">${pct}%</b>.${b} `;
+  }
+
   function shiftWeek(dir) {
     const t = todayKey();
     if (dir === 'today') { ui.weekOff = 0; ui.weekAnim = ''; ui.date = t; haptic(); return render({ enter: true }); }
@@ -1778,6 +1845,23 @@
     ui.weekAnim = '';
   }
   document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.archive')) ui.archOpen = e.target.open; }, true);
+  // ضغطة مطوّلة على عادة في «اليوم» تفتحها (الإعدادات والملاحظات) بدل تسجيلها
+  let lp = null, lpFired = false;
+  document.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('#view .habit[data-id]');
+    if (!row || e.target.closest('.chip')) return;
+    lpFired = false;
+    lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
+      lpFired = true; lp = null;
+      const h = habitById(row.dataset.id); if (!h) return;
+      haptic(); openForm(h, null, 'notes');
+      if (!state.settings.lpUsed) { state.settings.lpUsed = true; save(); }
+    }, 480) };
+  });
+  const lpCancel = (e) => { if (lp && (e.type !== 'pointermove' || Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10)) { clearTimeout(lp.t); lp = null; } };
+  ['pointerup', 'pointercancel', 'pointermove'].forEach((t) => document.addEventListener(t, lpCancel));
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest('#view .habit')) e.preventDefault(); });
+
   // السحب على شريط الأيام: الأيام الأقدم على اليمين، فالسحب لليسار يكشفها
   let wkTouch = null;
   document.addEventListener('touchstart', (e) => {
@@ -1797,6 +1881,8 @@
       case 'toggle': return toggle(el.dataset.id, 'done');
       case 'mini': return toggle(el.closest('.habit').dataset.id, 'mini');
       case 'week': return shiftWeek(el.dataset.dir);
+      case 'cue-add': return openForm(habitById(el.dataset.id), null, 'stack');
+      case 'cue-off': state.settings.tipsOff = [...(state.settings.tipsOff || []), el.dataset.id]; save(); return render({ flip: true });
       case 'date': if (ui.date === el.dataset.date) return; ui.date = el.dataset.date; return render({ enter: true });
       case 'streak': {
         const ps = perfectStreak(), best = bestPerfectStreak();
@@ -1837,7 +1923,7 @@
       case 'export': haptic(); return exportExcel();
       case 'shortcut-help': return shortcutHelp();
       case 'snooze': state.settings.snoozeUntil = addDays(todayKey(), 1); save(); toast('سأذكّرك غدًا 👍'); return render({ flip: true });
-      case 'import': return $('#file-input').click();
+      case 'import': loadXLSX().catch(() => {}); return $('#file-input').click();
       case 'template': return downloadTemplate();
       case 'setting': {
         const k = el.dataset.k; let v = el.dataset.v;
@@ -1867,6 +1953,7 @@
     const tab = e.target.closest('.tab');
     if (tab) return go(tab.dataset.tab);
     if (e.target.closest('#sheet')) return;
+    if (lpFired) { lpFired = false; if (e.target.closest('#view .habit')) return; }
     const el = e.target.closest('[data-act]');
     if (el && $('#view').contains(el)) { e.preventDefault(); onAction(el.dataset.act, el, e); }
   });
@@ -1921,5 +2008,5 @@
   }
 
   // للاختبار
-  window.__adah = { get state() { return state; }, parseWorkbook, exportExcel, makeXlsx, buildExport, bytesToBase64 };
+  window.__adah = { get state() { return state; }, parseWorkbook, exportExcel, makeXlsx, buildExport, bytesToBase64, loadXLSX };
 })();
