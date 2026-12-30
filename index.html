@@ -13,9 +13,16 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="عادة" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="preload" href="fonts/plex-arabic-400.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/plex-arabic-700.woff2" as="font" type="font/woff2" crossorigin />
+  <script>
+    // السمة قبل أول رسم، حتى لا تومض الشاشة بيضاء في الليل
+    try {
+      var t = (JSON.parse(localStorage.getItem('adah-habits-v1')) || {}).settings; t = (t && t.theme) || 'auto';
+      if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dim' : 'light';
+      document.documentElement.dataset.theme = t;
+    } catch (e) { /* يكمل app.js */ }
+  </script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -28,12 +35,16 @@
     </defs>
   </svg>
   <div class="app">
-    <main id="view" class="view" aria-live="polite"></main>
+    <main id="view" class="view"></main>
 
     <nav class="tabbar" aria-label="التنقل">
       <button class="tab" data-tab="today" aria-label="اليوم">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.8-5"/></svg>
         <span>اليوم</span>
+      </button>
+      <button class="tab" data-tab="journal" aria-label="دفتري" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c4-1 6-2 8-4l8-8a2.1 2.1 0 0 0-3-3l-8 8c-2 2-3 4-5 7z"/><path d="M14.5 7.5l3 3"/></svg>
+        <span>دفتري</span>
       </button>
       <button class="tab" data-tab="progress" aria-label="التقدّم">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V11M12 19V5M19 19v-5"/></svg>
@@ -43,16 +54,16 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg>
         <span>العادات</span>
       </button>
-      <button class="tab" data-tab="more" aria-label="المزيد">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0l-4-4m4 4l4-4M5 18h14"/></svg>
-        <span>Excel</span>
+      <button class="tab" data-tab="more" aria-label="الإعدادات">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg>
+        <span>الإعدادات</span>
       </button>
     </nav>
   </div>
 
   <div id="sheet" class="sheet" hidden>
     <div class="sheet-backdrop" data-close></div>
-    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-panel" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
       <div id="sheet-body"></div>
     </div>
@@ -62,6 +73,7 @@
   <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
   <input type="file" id="file-input" accept=".xlsx,.xls,.csv" hidden />
 
+  <script src="vault.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
