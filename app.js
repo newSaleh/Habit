@@ -6,7 +6,7 @@
 
   /* ================= ثوابت ================= */
   const STORE = 'adah-habits-v1';
-  const APP_VERSION = 14; // يطابق رقم CACHE في sw.js
+  const APP_VERSION = 15; // يطابق رقم CACHE في sw.js
   const AUTOMATICITY_DAYS = 66; // Lally et al., 2010 — الوسيط
   const COLORS = ['#1F8A5B', '#2F6FDE', '#7C5CE0', '#D9467E', '#E07A2E', '#C9951A', '#12949B', '#5F6672'];
   const EMOJIS = ['📚', '📖', '🏃', '🚶', '💪', '🧘', '💧', '🥗', '🛌', '☀️', '✍️', '🧠', '🕌', '🙏', '🦷', '💊', '📵', '💻', '🎯', '🌱', '🧹', '💰', '🎸', '🗣️', '🚭', '📱', '🍬', '🍔', '🥤', '🎮', '⏳', '🛑'];
@@ -601,7 +601,7 @@
   }
 
   /* ---------- صفحة الكتابة ---------- */
-  let W = null; // { k, el, ta, pi, orig, before, wasDone, timer }
+  let W = null; // { k, el, root, ed, box, pi, orig, before, wasDone, timer }
   function openWriter(k) {
     if (W || k > todayKey()) return;
     $('#toast').hidden = true;
@@ -614,19 +614,23 @@
         <button class="w-nav" data-w="next" aria-label="اليوم التالي">${ICON.chevL}</button>
         <button class="btn accent sm" data-w="done">تم</button>
       </div>
-      <button class="w-prompt" data-w="prompt" aria-label="سؤال آخر"><span></span><i>${ICON.swap}</i></button>
-      <textarea id="w-text" dir="rtl" placeholder="اكتب ما تشاء…" aria-label="نص التدوينة" autocapitalize="sentences"></textarea>
-      <div class="w-foot"><span class="w-count"></span><span class="w-saved" role="status"></span></div>
+      <div class="w-page" data-scroll>
+        <button class="w-prompt" data-w="prompt" aria-label="سؤال آخر"><span></span><i>${ICON.swap}</i></button>
+        <div id="w-text" data-ph="اكتب ما تشاء…" aria-label="نص التدوينة"></div>
+      </div>
     </div>`;
     document.body.appendChild(el);
     document.body.style.overflow = 'hidden';
-    W = { el, ta: $('textarea', el), pi: 0 };
-    W.ta.addEventListener('input', () => {
-      clearTimeout(W.timer); $('.w-saved', el).textContent = '…';
-      W.timer = setTimeout(flushWriter, 500);
-      paintCount();
-    });
-    W.ta.addEventListener('blur', flushWriter);
+    const root = $('#w-text', el);
+    W = { el, root, box: $('.w-page', el), pi: 0, y0: scrollY };
+    // أثناء الكتابة لا يتغير شيء حولك: الحفظ والعدّ ينتظران توقفك لحظة
+    W.ed = window.AdahEditor(root, { onInput() { clearTimeout(W.timer); W.timer = setTimeout(flushWriter, 700); } });
+    root.addEventListener('focus', () => fitWriter('focus'));
+    root.addEventListener('blur', () => { flushWriter(); fitWriter('blur'); });
+    // الضغط على الأزرار لا يُغلق لوحة المفاتيح
+    el.addEventListener('mousedown', (e) => { if (e.target.closest('[data-w="prompt"]')) e.preventDefault(); });
+    // الضغط في الفراغ تحت النص يضع المؤشر في آخره، كما في «الملاحظات»
+    W.box.addEventListener('click', (e) => { if (e.target === W.box) W.ed.focus(); });
     el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-w]'); if (!b) return;
       const a = b.dataset.w;
@@ -635,38 +639,34 @@
       leaveEntry(); haptic(); writerDate(addDays(W.k, a === 'prev' ? -1 : 1), a);
     });
     window.visualViewport?.addEventListener('resize', fitWriter);
-    window.visualViewport?.addEventListener('scroll', fitWriter);
+    window.visualViewport?.addEventListener('scroll', settleWriter);
     writerDate(k);
-    fitWriter();
     // الكتابة مباشرة إن كانت الصفحة فارغة، والقراءة أولًا إن كان فيها نص (iOS يشترط أن يكون التركيز داخل الضغطة)
-    if (!journal[k]) W.ta.focus({ preventScroll: true });
+    if (!journal[k]) W.ed.focus();
   }
   function writerDate(k, dir = '') {
     W.k = k; W.pi = 0; W.orig = journal[k]?.t || ''; W.before = dayCounts(k); W.wasDone = !!(journalHabit() && isDone(journalHabit(), k));
-    const top = $('.w-date', W.el);
-    top.firstElementChild.textContent = dayTitle(k); top.lastElementChild.textContent = agoText(k);
+    $('.w-date b', W.el).textContent = dayTitle(k);
     $('[data-w="next"]', W.el).disabled = k >= todayKey();
-    W.ta.value = W.orig; W.ta.scrollTop = 0;
-    $('.w-saved', W.el).textContent = '';
+    W.ed.load(W.orig); W.box.scrollTop = 0;
     paintPrompt(); paintCount();
-    if (dir && !reducedMotion()) W.ta.animate([{ opacity: 0, transform: `translateX(${dir === 'prev' ? 24 : -24}px)` }, { opacity: 1, transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.85,.25,1)' });
+    if (dir && !reducedMotion()) W.root.animate([{ opacity: 0, transform: `translateX(${dir === 'prev' ? 24 : -24}px)` }, { opacity: 1, transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.85,.25,1)' });
   }
   function paintPrompt(anim) {
     const list = promptsFor(W.k), sp = $('.w-prompt span', W.el);
     sp.textContent = list[W.pi % list.length];
-    if (anim && !reducedMotion()) sp.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
+    if (anim && !reducedMotion()) sp.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
   }
   function paintCount() {
-    const n = wordsOf(W.ta.value);
-    $('.w-count', W.el).textContent = n ? countWords(n) : 'سطر واحد يكفي';
-    W.el.classList.toggle('has-text', n > 0);
+    const n = wordsOf(W.ed.text);
+    $('.w-date small', W.el).textContent = [agoText(W.k), n ? countWords(n) : ''].filter(Boolean).join(' · ');
   }
   function flushWriter() {
     if (!W) return;
     clearTimeout(W.timer);
-    if (W.ta.value === (journal[W.k]?.t || '')) { if ($('.w-saved', W.el).textContent) $('.w-saved', W.el).textContent = 'محفوظ ✓'; return; }
-    setEntry(W.k, W.ta.value);
-    $('.w-saved', W.el).textContent = 'محفوظ ✓';
+    const text = W.ed.text;
+    if (text !== (journal[W.k]?.t || '')) setEntry(W.k, text);
+    paintCount();
   }
   // يُستدعى قبل مغادرة تاريخ: يحفظ، ويتيح التراجع إن مُسح نص سابق كامل
   function leaveEntry() {
@@ -677,10 +677,11 @@
   function closeWriter() {
     if (!W) return;
     leaveEntry();
-    const { el, ta, k, before, wasDone } = W, h = journalHabit();
+    const { el, root, k, before, wasDone } = W, h = journalHabit();
     window.visualViewport?.removeEventListener('resize', fitWriter);
-    window.visualViewport?.removeEventListener('scroll', fitWriter);
-    ta.blur(); W = null;
+    window.visualViewport?.removeEventListener('scroll', settleWriter);
+    clearTimeout(kbTimer);
+    W = null; root.blur();
     document.body.style.overflow = '';
     render({ flip: true });
     el.classList.add('out');
@@ -690,12 +691,34 @@
       navigator.storage?.persist?.().catch(() => {}); // نطلب من المتصفح ألا يمسح البيانات عند ضيق المساحة
     }
   }
-  // لوحة مفاتيح iOS تغطي أسفل الصفحة، فنجعل ارتفاع صفحة الكتابة بقدر الظاهر فقط
-  function fitWriter() {
+  /* لوحة مفاتيح iOS تغطي أسفل الصفحة ولا تصغّرها، ثم يزيح Safari الشاشة ليُظهر المؤشر.
+   * نصغّر الصفحة نحن لحظة التركيز بارتفاع اللوحة الذي عرفناه آخر مرة، فلا يبقى ما يزيحه. */
+  let kbTimer = 0;
+  function fitWriter(why) {
     const vv = window.visualViewport; if (!W || !vv) return;
-    const inn = W.el.firstElementChild;
-    inn.style.height = `${vv.height}px`; inn.style.transform = `translateY(${vv.offsetTop}px)`;
-    W.el.classList.toggle('kb', innerHeight - vv.height > 120);
+    const inn = W.el.firstElementChild, touch = window.matchMedia('(pointer: coarse)').matches;
+    let h = vv.height;
+    clearTimeout(kbTimer);
+    if (why === 'focus' && touch && state.settings.kb && innerHeight - vv.height < 120) {
+      h = innerHeight - state.settings.kb;
+      kbTimer = setTimeout(fitWriter, 900); // لوحة مفاتيح خارجية: لا شيء يغطي الصفحة، فنعيدها كاملة
+    }
+    const kb = Math.round(innerHeight - vv.height);
+    if (touch && kb > 120 && kb !== state.settings.kb) { state.settings.kb = kb; save(); }
+    if (Math.abs(inn.offsetHeight - h) >= 1) inn.style.height = `${h}px`;
+    W.el.classList.toggle('kb', innerHeight - h > 120);
+    if (document.activeElement === W.root) W.ed.reveal();
+    settleWriter();
+  }
+  function settleWriter() {
+    const vv = window.visualViewport; if (!W || !vv) return;
+    if (vv.offsetTop > 1 || scrollY !== W.y0) window.scrollTo(0, W.y0);
+    clearTimeout(W.st);
+    W.st = setTimeout(() => { // إن أبقى Safari إزاحته، نلحق بها مرة واحدة بعد أن تستقر
+      if (!W) return;
+      const t = vv.offsetTop > 1 ? `translateY(${Math.round(vv.offsetTop)}px)` : '';
+      if (W.el.firstElementChild.style.transform !== t) W.el.firstElementChild.style.transform = t;
+    }, 120);
   }
 
   /* ---------- دفتري ---------- */
@@ -731,7 +754,7 @@
       if (k.slice(0, 7) !== month) { month = k.slice(0, 7); html += `<h2 class="h2">${fmt(fromKey(k), { month: 'long', year: 'numeric' })}</h2>`; }
       html += `<button class="jr-row" data-act="write" data-date="${k}" style="--i:${Math.min(i, 10)}">
         <span class="jr-day"><b class="num">${fromKey(k).getDate()}</b><small>${DAY_SHORT[dowOf(k)]}</small></span>
-        <span class="jr-text">${snippet(journal[k].t, q)}</span>
+        <span class="jr-text" dir="${window.AdahEditor.dirOf(journal[k].t)}">${snippet(journal[k].t, q)}</span>
       </button>`;
     });
     if (all.length > ui.jmax) html += `<button class="btn ghost block" data-act="jr-more" style="margin-top:12px">المزيد · <span class="num">${all.length - ui.jmax}</span></button>`;
@@ -762,7 +785,7 @@
       </header>
       <button class="card jr-today fade-in ${today ? 'written' : ''}" data-act="write" data-date="${t}" style="--c:${h ? h.color : '#D9467E'}">
         <small>${dayTitle(t)}</small>
-        <p>${today ? snippet(today.t) : esc(promptsFor(t)[0])}</p>
+        <p ${today ? `dir="${window.AdahEditor.dirOf(today.t)}"` : ''}>${today ? snippet(today.t) : esc(promptsFor(t)[0])}</p>
         <span class="jr-cta">${ICON.pen}${today ? 'أكمل الكتابة' : 'اكتب الآن'}</span>
       </button>
       ${dates.length ? `<div class="perfect fade-in">
@@ -770,7 +793,7 @@
         <div><span>أيام متتالية</span><b class="num">${journalStreak()}</b></div>
         <div><span>كلمات</span><b class="num">${words.toLocaleString('en')}</b></div>
       </div>` : ''}
-      ${mem ? `<button class="card jr-mem fade-in" data-act="write" data-date="${mem.k}"><small>🕰️ ${mem.l}، كتبت</small><p>${snippet(journal[mem.k].t)}</p></button>` : ''}
+      ${mem ? `<button class="card jr-mem fade-in" data-act="write" data-date="${mem.k}"><small>🕰️ ${mem.l}، كتبت</small><p dir="${window.AdahEditor.dirOf(journal[mem.k].t)}">${snippet(journal[mem.k].t)}</p></button>` : ''}
       ${dates.length > 4 ? `<label class="jr-search fade-in">${ICON.search}<input id="jr-q" type="search" placeholder="ابحث في تدويناتك" value="${esc(ui.jq)}" enterkeyhint="search" autocomplete="off" /></label>` : ''}
       <div id="jr-list">${journalList()}</div>
       <button class="jr-lock" data-act="vault">${ICON.lock}<span>${V.has ? 'التصدير مشفّر بكلمة سرّك' : 'يُشفّر التصدير بكلمة سر تختارها أنت'}</span></button>
@@ -1640,7 +1663,7 @@
 
     const form = $('#habit-form');
     const notes = $('#f-notes');
-    const grow = () => { notes.style.height = 'auto'; notes.style.height = `${Math.min(260, notes.scrollHeight + 2)}px`; };
+    const grow = () => { if (notes.scrollHeight > notes.clientHeight && notes.offsetHeight < 260) notes.style.height = `${Math.min(260, notes.scrollHeight + 4)}px`; }; // يكبر فقط، فلا تهتز النافذة مع كل حرف
     grow();
     notes.addEventListener('input', () => {
       grow();
@@ -2355,7 +2378,7 @@
       const v = Number((txt.match(/adah-v(\d+)/) || [])[1]);
       if (!v) throw new Error('version');
       if (v <= APP_VERSION) return toast('لديك أحدث نسخة ✓', `الإصدار ${APP_VERSION}`);
-      await Promise.all(['index.html', 'app.js', 'vault.js', 'styles.css'].map((f) => fetch(f, { cache: 'reload' })));
+      await Promise.all(['index.html', 'app.js', 'editor.js', 'vault.js', 'styles.css'].map((f) => fetch(f, { cache: 'reload' })));
       for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === new URL('./', location.href).href) await r.unregister();
       for (const k of await caches.keys()) if (k.startsWith('adah-')) await caches.delete(k);
       location.reload();
