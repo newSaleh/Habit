@@ -6,6 +6,7 @@
 
   /* ================= ثوابت ================= */
   const STORE = 'adah-habits-v1';
+  const APP_VERSION = 14; // يطابق رقم CACHE في sw.js
   const AUTOMATICITY_DAYS = 66; // Lally et al., 2010 — الوسيط
   const COLORS = ['#1F8A5B', '#2F6FDE', '#7C5CE0', '#D9467E', '#E07A2E', '#C9951A', '#12949B', '#5F6672'];
   const EMOJIS = ['📚', '📖', '🏃', '🚶', '💪', '🧘', '💧', '🥗', '🛌', '☀️', '✍️', '🧠', '🕌', '🙏', '🦷', '💊', '📵', '💻', '🎯', '🌱', '🧹', '💰', '🎸', '🗣️', '🚭', '📱', '🍬', '🍔', '🥤', '🎮', '⏳', '🛑'];
@@ -1187,7 +1188,8 @@
 
       <h2 class="h2">منطقة الخطر</h2>
       <div class="group"><button class="rowlink danger" data-act="reset"><span class="ri">${ICON.reset}</span><span><b>مسح كل البيانات</b><small>صدّر نسخة احتياطية أولًا</small></span></button></div>
-      <p class="sub" style="text-align:center;margin-top:20px">تُحفظ بياناتك على هذا الجهاز فقط. صدّرها دوريًا كنسخة احتياطية.</p>
+      <button class="jr-lock" data-act="update">${ICON.reset}<span>الإصدار <b class="num">${APP_VERSION}</b> · تحقق من التحديث</span></button>
+      <p class="sub" style="text-align:center;margin-top:4px">تُحفظ بياناتك على هذا الجهاز فقط. صدّرها دوريًا كنسخة احتياطية.</p>
     `;
   }
 
@@ -2345,6 +2347,21 @@
     toast(undo ? 'تم التراجع' : 'عادت العادة إلى يومك 🌱', undo ? '' : 'أيام الأرشفة لا تُحسب عليك');
   }
 
+  // تحديث يدوي مضمون: نقارن بالموقع مباشرة، وإن وُجد جديد نمسح ذاكرة التطبيق (لا البيانات) ونفتحه من جديد
+  async function forceUpdate() {
+    toast('أبحث عن تحديث…');
+    try {
+      const txt = await (await fetch(`sw.js?check=${Date.now()}`, { cache: 'no-store' })).text();
+      const v = Number((txt.match(/adah-v(\d+)/) || [])[1]);
+      if (!v) throw new Error('version');
+      if (v <= APP_VERSION) return toast('لديك أحدث نسخة ✓', `الإصدار ${APP_VERSION}`);
+      await Promise.all(['index.html', 'app.js', 'vault.js', 'styles.css'].map((f) => fetch(f, { cache: 'reload' })));
+      for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === new URL('./', location.href).href) await r.unregister();
+      for (const k of await caches.keys()) if (k.startsWith('adah-')) await caches.delete(k);
+      location.reload();
+    } catch { toast('تعذّر الوصول إلى الموقع', 'تأكد من الإنترنت وحاول مرة أخرى'); }
+  }
+
   function deleteHabit(id) {
     const h = habitById(id); if (!h) return;
     confirmSheet({
@@ -2489,6 +2506,7 @@
       case 'jcheck': return journal[ui.date] ? openWriter(ui.date) : toggle(el.dataset.id, 'done');
       case 'jr-more': ui.jmax += 60; $('#jr-list').innerHTML = journalList(); return;
       case 'vault': return vaultSheet();
+      case 'update': return forceUpdate();
       case 'mini': return toggle(el.closest('.habit').dataset.id, 'mini');
       case 'week': return shiftWeek(el.dataset.dir);
       case 'cue-add': return openForm(habitById(el.dataset.id), null, 'stack');

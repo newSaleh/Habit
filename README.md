@@ -105,4 +105,4 @@ python3 -m http.server 8000
 
 HTML/CSS/JavaScript فقط، بلا أدوات بناء. مكتبة [SheetJS](https://sheetjs.com) مضمّنة في `vendor/` (ترخيص Apache 2.0)، وتُحمَّل فقط عند الاستيراد ليفتح التطبيق أسرع.
 
-يفتح التطبيق من ذاكرة الجهاز فورًا (`sw.js`)، ثم يجلب الإصدار الجديد في الخلفية. **ارفع رقم `CACHE` في `sw.js` مع كل إصدار**، وإلا فلن تصل التعديلات إلى المستخدمين. خط [IBM Plex Sans Arabic](https://github.com/IBM/plex) مضمّن في `fonts/` (رخصة OFL).
+يفتح التطبيق من ذاكرة الجهاز فورًا (`sw.js`)، ثم يجلب الإصدار الجديد في الخلفية. **ارفع رقم `CACHE` في `sw.js` و`APP_VERSION` في `app.js` مع كل إصدار**، وإلا فلن تصل التعديلات إلى المستخدمين. خط [IBM Plex Sans Arabic](https://github.com/IBM/plex) مضمّن في `fonts/` (رخصة OFL).
