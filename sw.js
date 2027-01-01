@@ -1,8 +1,8 @@
 // عامل الخدمة: التطبيق يفتح من الجهاز فورًا (دون انتظار الشبكة)، ويعمل دون اتصال.
 // مهم: ارفع رقم CACHE مع كل إصدار، وإلا فلن تصل التعديلات إلى المستخدمين.
-const CACHE = 'adah-v15'; // ومعه APP_VERSION في app.js
+const CACHE = 'adah-v16'; // ومعه APP_VERSION في app.js
 const FONTS = ['arabic', 'latin'].flatMap((s) => [400, 500, 600, 700].map((w) => `fonts/plex-${s}-${w}.woff2`));
-const SHELL = ['./', 'index.html', 'styles.css', 'vault.js', 'editor.js', 'app.js', 'vendor/xlsx.core.min.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', ...FONTS];
+const SHELL = ['./', 'index.html', 'styles.css', 'vault.js', 'editor.js', 'sync.js', 'app.js', 'vendor/xlsx.core.min.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', ...FONTS];
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' يتجاوز ذاكرة المتصفح، فلا يختلط ملف قديم بإصدار جديد

@@ -1,12 +1,13 @@
 /* عادة — متتبع عادات مبني على علم السلوك
  * كل البيانات تُحفظ في المتصفح (localStorage) وتُستورد/تُصدَّر كملف Excel.
+ * والمزامنة بين الأجهزة اختيارية ومشفّرة (sync.js).
  */
 (() => {
   'use strict';
 
   /* ================= ثوابت ================= */
   const STORE = 'adah-habits-v1';
-  const APP_VERSION = 15; // يطابق رقم CACHE في sw.js
+  const APP_VERSION = 16; // يطابق رقم CACHE في sw.js
   const AUTOMATICITY_DAYS = 66; // Lally et al., 2010 — الوسيط
   const COLORS = ['#1F8A5B', '#2F6FDE', '#7C5CE0', '#D9467E', '#E07A2E', '#C9951A', '#12949B', '#5F6672'];
   const EMOJIS = ['📚', '📖', '🏃', '🚶', '💪', '🧘', '💧', '🥗', '🛌', '☀️', '✍️', '🧠', '🕌', '🙏', '🦷', '💊', '📵', '💻', '🎯', '🌱', '🧹', '💰', '🎸', '🗣️', '🚭', '📱', '🍬', '🍔', '🥤', '🎮', '⏳', '🛑'];
@@ -92,9 +93,11 @@
     return defaultState();
   }
   let state = load();
+  const Sync = window.AdahSync;
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(state)); }
     catch { toast('تعذّر الحفظ في المتصفح', 'صدّر نسخة Excel احتياطًا'); }
+    Sync.touch();
   }
 
   /* ---------- التدوين: يُحفظ منفصلًا حتى يبقى تسجيل العادات سريعًا ----------
@@ -111,6 +114,7 @@
   function saveJournal() {
     try { localStorage.setItem(JSTORE, JSON.stringify(journal)); return true; }
     catch { toast('تعذّر حفظ التدوينة', 'مساحة المتصفح ممتلئة — انسخ النص قبل الخروج'); return false; }
+    finally { Sync.touch(); }
   }
   const entryDates = () => Object.keys(journal).sort().reverse();
   const hasEntries = () => Object.keys(journal).length > 0;
@@ -1185,6 +1189,7 @@
 
       <h2 class="h2">بياناتك</h2>
       <div class="group fade-in">
+        <button class="rowlink" data-act="sync"><span class="ri">${ICON.swap}</span><span><b>المزامنة بين الأجهزة</b><small class="${Sync.code ? 'sync-st' : ''}">${Sync.code ? syncText() : 'الجوال واللابتوب ببيانات واحدة، برمز واحد'}</small></span></button>
         <button class="rowlink" data-act="export"><span class="ri">${viaShortcut() ? ICON.cloud : ICON.download}</span><span><b>${viaShortcut() ? 'حفظ نسخة في iCloud' : 'تصدير إلى Excel'}</b><small>${backup}</small></span></button>
         <div class="setting"><span>طريقة الحفظ</span>${seg('saveMode', [['share', 'مشاركة'], ['shortcut', 'iCloud بضغطة']])}</div>
         ${viaShortcut() ? `<button class="rowlink" data-act="shortcut-help"><span class="ri">${ICON.cloud}</span><span><b>إعداد الاختصار</b><small>اسمه في تطبيق الاختصارات: «${esc(shortcutName())}»</small></span></button>` : ''}
@@ -1212,7 +1217,7 @@
       <h2 class="h2">منطقة الخطر</h2>
       <div class="group"><button class="rowlink danger" data-act="reset"><span class="ri">${ICON.reset}</span><span><b>مسح كل البيانات</b><small>صدّر نسخة احتياطية أولًا</small></span></button></div>
       <button class="jr-lock" data-act="update">${ICON.reset}<span>الإصدار <b class="num">${APP_VERSION}</b> · تحقق من التحديث</span></button>
-      <p class="sub" style="text-align:center;margin-top:4px">تُحفظ بياناتك على هذا الجهاز فقط. صدّرها دوريًا كنسخة احتياطية.</p>
+      <p class="sub" style="text-align:center;margin-top:4px">${Sync.code ? 'تُحفظ بياناتك على هذا الجهاز، ونسخة مشفّرة منها تصل أجهزتك.' : 'تُحفظ بياناتك على هذا الجهاز فقط.'} صدّرها دوريًا كنسخة احتياطية.</p>
     `;
   }
 
@@ -2321,12 +2326,17 @@
   }
 
   // لا نفقد نصًا أبدًا: اليوم الواحد إن اختلف نصه في المكانين نجمع النصين
+  const JOIN = '\n\n———\n\n';
+  function joinEntry(a, b) {
+    if (!a || b.t.includes(a.t)) return b;
+    if (a.t.includes(b.t)) return a;
+    const [x, y] = (a.at <= b.at ? [a, b] : [b, a]).map((e) => e.t.split(JOIN).map((p) => p.trim()).filter(Boolean));
+    // جزء موجود كاملًا في النص الآخر لا يتكرر
+    const old = x.filter((p) => !y.some((q) => q.includes(p))), fresh = y.filter((p) => !x.some((q) => q !== p && q.includes(p)));
+    return { t: [...old, ...fresh].join(JOIN), at: Date.now() };
+  }
   function mergeJournal(inc) {
-    for (const k in inc) {
-      const a = journal[k], b = inc[k];
-      if (!a || b.t.includes(a.t)) journal[k] = b;
-      else if (!a.t.includes(b.t)) { const [x, y] = a.at <= b.at ? [a, b] : [b, a]; journal[k] = { t: `${x.t.trimEnd()}\n\n———\n\n${y.t}`, at: Date.now() }; }
-    }
+    for (const k in inc) journal[k] = joinEntry(journal[k], inc[k]);
     saveJournal();
   }
 
@@ -2351,6 +2361,159 @@
       (state.log[k] = state.log[k] || {})[tid] = parsed.log[k][id];
     }
     save();
+  }
+
+  /* ================= المزامنة =================
+   * sync.js ينقل «يوم/حقل ← نص». هنا الترجمة من بيانات التطبيق وإليها.
+   * ما يخص الجهاز وحده لا ينتقل: المظهر، والأصوات، وطريقة الحفظ، وكلمة سر التصدير. */
+  const SHARED = ['weekStart', 'dayEnd', 'backupEvery', 'lastExport'];
+  const idEnc = (id) => encodeURIComponent(id).replace(/\./g, '%2E'); // أسماء الحقول في Firebase لا تقبل النقطة
+  function flatten() {
+    const m = new Map(), M = Sync.META;
+    for (const h of state.habits) m.set(`${M}/h:${idEnc(h.id)}`, JSON.stringify(h));
+    if (state.habits.length) m.set(`${M}/order`, JSON.stringify(state.habits.map((h) => h.id)));
+    for (const s of SHARED) m.set(`${M}/s:${s}`, JSON.stringify(state.settings[s] ?? null));
+    for (const k in state.log) for (const id in state.log[k]) m.set(`${k}/l:${idEnc(id)}`, state.log[k][id]);
+    for (const k in journal) m.set(`${k}/j`, JSON.stringify({ t: journal[k].t, at: journal[k].at }));
+    return m;
+  }
+  const validHabit = (h) => h && h.id && typeof h.name === 'string' && Array.isArray(h.days) && /^\d{4}-\d{2}-\d{2}$/.test(h.created);
+  // يقرأ الوارد ويعطي كل نوع لدالته. القيمة الفارغة تعني «حُذف»
+  function readFlat(map, on) {
+    for (const [p, v] of map) {
+      const i = p.indexOf('/'), d = p.slice(0, i), f = p.slice(i + 1);
+      try {
+        if (d === Sync.META) {
+          if (f.startsWith('h:')) { const h = v ? JSON.parse(v) : null; if (!v || validHabit(h)) on.habit(decodeURIComponent(f.slice(2)), h); }
+          else if (f === 'order') { if (v) on.order(JSON.parse(v)); }
+          else if (f.startsWith('s:') && v && SHARED.includes(f.slice(2))) on.setting(f.slice(2), JSON.parse(v));
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+          if (f === 'j') on.entry(d, v ? cleanJournal({ [d]: JSON.parse(v) })[d] : null);
+          else if (f.startsWith('l:')) on.log(d, decodeURIComponent(f.slice(2)), v);
+        }
+      } catch { /* حقل لا نفهمه: نتركه */ }
+    }
+  }
+  function sortHabits(ids) {
+    const at = new Map(ids.map((id, i) => [id, i]));
+    state.habits = state.habits.map((h, i) => [h, at.has(h.id) ? at.get(h.id) : ids.length + i]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+  }
+  function storeQuietly() { // حفظ دون تسجيل فروق: هذه بيانات جاءت من المزامنة نفسها
+    try { localStorage.setItem(STORE, JSON.stringify(state)); localStorage.setItem(JSTORE, JSON.stringify(journal)); }
+    catch { toast('تعذّر الحفظ في المتصفح', 'مساحة المتصفح ممتلئة'); }
+  }
+  function afterSync(dayEnd) {
+    if (state.settings.dayEnd !== dayEnd) { ui.lastToday = ui.date = todayKey(); ui.weekOff = 0; }
+    if (!W && $('#sheet').hidden) render({ flip: true }); else updateBadge();
+  }
+  function applySync(use, clash) {
+    let order = null; const dayEnd = state.settings.dayEnd;
+    readFlat(use, {
+      habit(id, h) {
+        const i = state.habits.findIndex((x) => x.id === id);
+        if (!h) { if (i >= 0) state.habits.splice(i, 1); } else if (i >= 0) state.habits[i] = h; else state.habits.push(h);
+      },
+      order(ids) { order = ids; },
+      setting(k, v) { state.settings[k] = v; },
+      entry(k, e) { if (e) journal[k] = e; else delete journal[k]; },
+      log(k, id, v) {
+        if (v) (state.log[k] = state.log[k] || {})[id] = v;
+        else if (state.log[k]) { delete state.log[k][id]; if (!Object.keys(state.log[k]).length) delete state.log[k]; }
+      },
+    });
+    readFlat(clash, { habit() {}, order() {}, setting() {}, log() {}, entry(k, e) { if (e) journal[k] = joinEntry(journal[k], e); } });
+    if (order) sortHabits(order);
+    storeQuietly(); afterSync(dayEnd);
+  }
+  // أول ربط للجهاز: لا يُحذف شيء من الطرفين. العادة الواحدة قد يختلف معرّفها بين الجهازين (بعد استيراد Excel)، فنطابقها بالاسم
+  function mergeSync(inc) {
+    const R = { habits: [], log: {}, journal: {}, order: [] }, dayEnd = state.settings.dayEnd;
+    readFlat(inc, {
+      habit(id, h) { if (h) R.habits.push(h); }, order(ids) { R.order = ids; }, setting(k, v) { state.settings[k] = v; },
+      entry(k, e) { if (e) R.journal[k] = e; }, log(k, id, v) { if (v) (R.log[k] = R.log[k] || {})[id] = v; },
+    });
+    const idMap = new Map(), added = [], mine = state.habits;
+    for (const h of mine) {
+      const ex = R.habits.find((x) => x.id === h.id) || R.habits.find((x) => isQuit(x) === isQuit(h) && normH(x.name) === normH(h.name) && !mine.some((y) => y.id === x.id));
+      if (!ex) { if (h.journal && R.habits.some((x) => x.journal)) delete h.journal; added.push(h); continue; }
+      idMap.set(h.id, ex.id);
+      if (h.created < ex.created) ex.created = h.created;
+      if (h.off && !ex.off) ex.off = h.off;
+      if (h.notes && !ex.notes) ex.notes = h.notes;
+    }
+    const rank = { mini: 1, done: 2, slip: 3 }, log = R.log;
+    for (const k in state.log) for (const id in state.log[k]) {
+      const to = idMap.get(id) || id, a = log[k]?.[to], b = state.log[k][id];
+      if (!a || (rank[b] || 0) > (rank[a] || 0)) (log[k] = log[k] || {})[to] = b;
+    }
+    state.habits = R.habits; sortHabits(R.order);
+    state.habits.push(...added); state.log = log;
+    for (const k in R.journal) journal[k] = joinEntry(journal[k], R.journal[k]);
+    storeQuietly(); afterSync(dayEnd);
+  }
+
+  const syncText = () => (!Sync.code ? '' : { wait: 'يتصل…', ok: 'متزامن ✓', save: 'يُحدّث…', down: 'بلا اتصال — يُحفظ هنا ثم يُرفع وحده', deny: 'قاعدة Firebase ترفض الاتصال' }[Sync.state] || '');
+  function paintSync() { $$('.sync-st').forEach((el) => { el.textContent = syncText(); }); }
+  const syncError = (e) => ({ deny: 'قاعدة Firebase ترفض الاتصال.', nocrypto: 'هذا المتصفح لا يدعم التشفير. افتح التطبيق عبر https.', read: 'وصلت البيانات لكنها لا تُفتح بهذا الرمز.' }[e?.code] || 'تعذّر الاتصال. تأكد من الإنترنت ثم حاول مرة أخرى.');
+  const codeGroups = (c) => c.replace(/(.{4})(?=.)/g, '$1 ');
+  function syncSheet(note = '') {
+    if (Sync.code) {
+      openSheet(`<div class="form sync">
+        <h2>المزامنة</h2>
+        <p class="lead">اكتب هذا الرمز مرة واحدة في جهازك الآخر: الإعدادات ← المزامنة. لا تعطه لأحد، فمن يملكه يقرأ بياناتك.</p>
+        <div class="sync-code num">${codeGroups(Sync.code)}</div>
+        <button class="btn accent block" id="s-copy">نسخ الرمز</button>
+        <button class="btn ghost block" id="s-stop">أوقف المزامنة على هذا الجهاز</button>
+        <p class="why" style="text-align:center" role="status">${note ? `${esc(note)} ` : ''}<span class="sync-st">${syncText()}</span></p>
+      </div>`);
+      $('#s-copy').onclick = async (e) => {
+        try { await navigator.clipboard.writeText(Sync.code); e.target.textContent = 'نُسخ ✓'; } catch { e.target.textContent = 'اضغط مطوّلًا على الرمز لنسخه'; }
+      };
+      $('#s-stop').onclick = () => { Sync.stop(); closeSheet(); render(); toast('توقفت المزامنة', 'بياناتك باقية على هذا الجهاز'); };
+      return;
+    }
+    const tr = Sync.trainingCode;
+    openSheet(`<div class="form sync">
+      <h2>المزامنة</h2>
+      <p class="lead">رمز واحد يجعل الجوال واللابتوب ببيانات واحدة. تُجمع بيانات الجهازين ولا يُحذف شيء، وتُشفَّر قبل أن تخرج من جهازك.</p>
+      ${tr ? '<button class="btn accent block" id="s-tr">اربط برمز «تماريني» المحفوظ هنا</button><p class="lead or">أو اكتب رمزًا آخر</p>' : ''}
+      <form id="s-form">
+        <input class="input sync-in num" id="s-in" type="text" inputmode="numeric" autocomplete="off" maxlength="24" placeholder="0000 0000 0000 0000" aria-label="رمز المزامنة" />
+        <button class="btn ${tr ? 'ghost' : 'accent'} block">اربط هذا الجهاز</button>
+      </form>
+      <p class="why" id="s-msg" role="status">${tr ? '' : 'رمزك في «تماريني» يعمل هنا أيضًا.'}</p>
+      <p class="lead or">ليس عندك رمز؟</p>
+      <button class="btn ghost block" id="s-new">أنشئ رمزًا جديدًا</button>
+    </div>`);
+    const msg = $('#s-msg'), say = (t, bad) => { msg.textContent = t; msg.classList.toggle('bad', !!bad); };
+    let wait = false;
+    const go2 = async (c, create) => {
+      if (wait) return;
+      wait = true; say('يربط ويجمع البيانات…');
+      try {
+        const r = await Sync.link(c, { create, merge: mergeSync });
+        haptic(); render();
+        syncSheet(r.joined ? 'تم الربط، وصارت البيانات واحدة.' : 'بدأت المزامنة من هذا الجهاز.');
+      } catch (e) {
+        if (!msg.isConnected) return;
+        if (e.code !== 'empty') return say(syncError(e), true);
+        // رمز صحيح الشكل لكن لا عادات عنده: إما خطأ في رقم، أو أنه رمز «تماريني» ولم يُستعمل هنا بعد
+        say(`لا توجد عادات محفوظة بالرمز ${codeGroups(c)} بعد. إن كانت الأرقام صحيحة فابدأ به من هذا الجهاز.`);
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn accent block'; b.style.marginTop = '10px'; b.textContent = 'ابدأ بهذا الرمز';
+        b.onclick = () => { b.remove(); go2(c, true); };
+        msg.after(b);
+      } finally { wait = false; }
+    };
+    $('#s-form').onsubmit = (e) => {
+      e.preventDefault();
+      const c = normDigits($('#s-in').value).replace(/\D/g, '');
+      msg.parentNode.querySelectorAll('#s-msg + .btn').forEach((b) => b.remove());
+      if (c.length !== 16) return say(`الرمز 16 رقمًا، وهذا ${c.length}.`, true);
+      $('#s-in').blur(); go2(c, false);
+    };
+    if (tr) $('#s-tr').onclick = () => go2(tr, true);
+    $('#s-new').onclick = () => go2(Sync.newCode(), true);
   }
 
   /* ================= ربط الأحداث ================= */
@@ -2378,7 +2541,7 @@
       const v = Number((txt.match(/adah-v(\d+)/) || [])[1]);
       if (!v) throw new Error('version');
       if (v <= APP_VERSION) return toast('لديك أحدث نسخة ✓', `الإصدار ${APP_VERSION}`);
-      await Promise.all(['index.html', 'app.js', 'editor.js', 'vault.js', 'styles.css'].map((f) => fetch(f, { cache: 'reload' })));
+      await Promise.all(['index.html', 'app.js', 'sync.js', 'editor.js', 'vault.js', 'styles.css'].map((f) => fetch(f, { cache: 'reload' })));
       for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === new URL('./', location.href).href) await r.unregister();
       for (const k of await caches.keys()) if (k.startsWith('adah-')) await caches.delete(k);
       location.reload();
@@ -2529,6 +2692,7 @@
       case 'jcheck': return journal[ui.date] ? openWriter(ui.date) : toggle(el.dataset.id, 'done');
       case 'jr-more': ui.jmax += 60; $('#jr-list').innerHTML = journalList(); return;
       case 'vault': return vaultSheet();
+      case 'sync': return syncSheet();
       case 'update': return forceUpdate();
       case 'mini': return toggle(el.closest('.habit').dataset.id, 'mini');
       case 'week': return shiftWeek(el.dataset.dir);
@@ -2562,9 +2726,9 @@
       }
       case 'reset': {
         confirmSheet({
-          title: 'مسح كل البيانات؟', text: 'ستُحذف كل العادات وسجلّها وتدويناتك من هذا الجهاز نهائيًا.', ok: 'مسح نهائي', danger: true,
+          title: 'مسح كل البيانات؟', text: `ستُحذف كل العادات وسجلّها وتدويناتك من هذا الجهاز نهائيًا.${Sync.code ? ' وستتوقف المزامنة عليه، فلا يُحذف شيء من أجهزتك الأخرى.' : ''}`, ok: 'مسح نهائي', danger: true,
           extra: `<button class="btn ghost block" id="c-export" style="margin-top:4px">${ICON.download} تصدير نسخة أولًا</button>`,
-          onOk: () => { state = defaultState(); journal = {}; save(); try { localStorage.removeItem(JSTORE); } catch { /* تجاهل */ } V.clear(); applyTheme(); go('today'); toast('تم مسح البيانات'); },
+          onOk: () => { Sync.stop(); state = defaultState(); journal = {}; save(); try { localStorage.removeItem(JSTORE); } catch { /* تجاهل */ } V.clear(); applyTheme(); go('today'); toast('تم مسح البيانات'); },
         });
         $('#c-export').onclick = () => exportExcel();
         return;
@@ -2600,7 +2764,10 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushWriter(); });
   // إن فُتح التطبيق في نافذتين، تتبع كل واحدة الأخرى بدل أن تكتب فوقها
   window.addEventListener('storage', (e) => {
-    if (e.key === STORE) state = load(); else if (e.key === JSTORE && !W) journal = loadJournal(); else return;
+    if (e.key === STORE) state = load();
+    else if (e.key === JSTORE) { const mine = W && journal[W.k], k = W?.k; journal = loadJournal(); if (mine) journal[k] = mine; } // ما تكتبه الآن هنا يبقى كما هو
+    else return;
+    Sync.resnap();
     applyTheme(); if (!W && $('#sheet').hidden) render();
   });
 
@@ -2635,6 +2802,11 @@
   });
 
   /* ================= البدء ================= */
+  Sync.start({
+    flat: flatten, apply: applySync, onState: paintSync,
+    // لا نبدّل البيانات وأنت تكتب أو تسحب أو في نافذة مفتوحة
+    busy: () => !!W || !$('#sheet').hidden || document.body.classList.contains('sorting') || !!document.activeElement?.matches?.('input, textarea, [contenteditable]'),
+  });
   applyTheme();
   const initial = location.hash.slice(1);
   ui.tab = ['today', 'journal', 'progress', 'habits', 'more'].includes(initial) ? initial : 'today';
