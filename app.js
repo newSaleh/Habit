@@ -7,7 +7,7 @@
 
   /* ================= ثوابت ================= */
   const STORE = 'adah-habits-v1';
-  const APP_VERSION = 16; // يطابق رقم CACHE في sw.js
+  const APP_VERSION = 17; // يطابق رقم CACHE في sw.js
   const AUTOMATICITY_DAYS = 66; // Lally et al., 2010 — الوسيط
   const COLORS = ['#1F8A5B', '#2F6FDE', '#7C5CE0', '#D9467E', '#E07A2E', '#C9951A', '#12949B', '#5F6672'];
   const EMOJIS = ['📚', '📖', '🏃', '🚶', '💪', '🧘', '💧', '🥗', '🛌', '☀️', '✍️', '🧠', '🕌', '🙏', '🦷', '💊', '📵', '💻', '🎯', '🌱', '🧹', '💰', '🎸', '🗣️', '🚭', '📱', '🍬', '🍔', '🥤', '🎮', '⏳', '🛑'];
@@ -132,6 +132,7 @@
   }
 
   const ui = { tab: 'today', date: todayKey(), weekOff: 0, weekAnim: '', period: 'week', lastToday: todayKey(), pillOn: null, celebrated: new Set(), jq: '', jmax: 40 };
+  const MOUSE = window.matchMedia('(hover: hover) and (pointer: fine)'); // لابتوب، لا شاشة لمس
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ================= منطق العادات ================= */
@@ -527,6 +528,7 @@
         <h1 class="h1">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
       </header>
 
+      <div class="cols"><div class="side">
       <section class="card hero fade-in">
         <div class="ring">${ring(pct, 'big', `<div class="ring-label"><div><div class="ring-big num">${done}/${total}</div><div class="ring-small">${Math.round(pct * 100)}%</div></div></div>`)}</div>
         <div class="hero-text">
@@ -539,13 +541,14 @@
       ${weekNav}
       <div class="week ${ui.weekAnim}" id="week">${week}</div>
       ${banners}
-
+      </div><div class="main">
       ${open.length ? `<h2 class="h2" data-flip="h-open">${isToday ? 'المتبقي' : 'لم تُنجز'} · <span class="num">${open.length}</span></h2>${list(open)}` : ''}
       ${flex.length ? `<div class="section-sep" data-flip="h-flex">مرنة هذا الأسبوع · متى ما ناسبك</div>${list(flex)}` : ''}
       ${quits.length ? `<div class="section-sep" data-flip="h-quit">🛡️ أُقلع عنها · اضغط فقط إن فعلتها</div>${list(quits)}` : ''}
       ${closed.length ? `<div class="section-sep" data-flip="h-done">أُنجزت · <span class="num">${closed.length}</span></div>${list(closed)}` : ''}
       ${extra.length ? `<div class="section-sep" data-flip="h-extra">خارج الجدول اليوم · اختياري</div>${list(extra)}` : ''}
-      ${state.settings.lpUsed ? '' : '<p class="lp-hint" data-flip="lp-hint">💡 اضغط مطوّلًا على أي عادة لتفتح إعداداتها وملاحظاتها</p>'}
+      ${state.settings.lpUsed ? '' : `<p class="lp-hint" data-flip="lp-hint">💡 ${MOUSE.matches ? 'اضغط بالزر الأيمن' : 'اضغط مطوّلًا'} على أي عادة لتفتح إعداداتها وملاحظاتها</p>`}
+      </div></div>
     `;
   }
 
@@ -561,6 +564,7 @@
         <p class="eyebrow">${greet}</p>
         <h1 class="h1">لنبنِ عاداتك 🌱</h1>
       </div></header>
+      <div class="cols"><div class="side">
       <section class="card empty fade-in">
         <div class="big">🎯</div>
         <h3>ابدأ بعادة أو عادتين فقط</h3>
@@ -570,10 +574,12 @@
           <button class="btn ghost" data-act="import">${ICON.upload} استيراد</button>
         </div>
       </section>
+      </div><div class="main">
       <h2 class="h2">عادات تبنيها</h2>
       ${tplGrid((t) => !isQuit(t))}
       <h2 class="h2">عادات تُقلع عنها</h2>
       ${tplGrid(isQuit)}
+      </div></div>
     `;
   }
 
@@ -787,6 +793,7 @@
       <header class="top fade-in">
         <div><p class="eyebrow">${dates.length ? countEntries(dates.length) : 'مساحتك الخاصة'}</p><h1 class="h1">دفتري</h1></div>
       </header>
+      <div class="cols ${dates.length ? '' : 'solo'}"><div class="side">
       <button class="card jr-today fade-in ${today ? 'written' : ''}" data-act="write" data-date="${t}" style="--c:${h ? h.color : '#D9467E'}">
         <small>${dayTitle(t)}</small>
         <p ${today ? `dir="${window.AdahEditor.dirOf(today.t)}"` : ''}>${today ? snippet(today.t) : esc(promptsFor(t)[0])}</p>
@@ -799,8 +806,10 @@
       </div>` : ''}
       ${mem ? `<button class="card jr-mem fade-in" data-act="write" data-date="${mem.k}"><small>🕰️ ${mem.l}، كتبت</small><p dir="${window.AdahEditor.dirOf(journal[mem.k].t)}">${snippet(journal[mem.k].t)}</p></button>` : ''}
       ${dates.length > 4 ? `<label class="jr-search fade-in">${ICON.search}<input id="jr-q" type="search" placeholder="ابحث في تدويناتك" value="${esc(ui.jq)}" enterkeyhint="search" autocomplete="off" /></label>` : ''}
+      </div><div class="main">
       <div id="jr-list">${journalList()}</div>
       <button class="jr-lock" data-act="vault">${ICON.lock}<span>${V.has ? 'التصدير مشفّر بكلمة سرّك' : 'يُشفّر التصدير بكلمة سر تختارها أنت'}</span></button>
+      </div></div>
     `;
   }
 
@@ -1090,6 +1099,7 @@
         <h1 class="h1">التقدّم</h1>
       </div></header>
 
+      <div class="cols"><div class="side">
       <div class="seg" role="tablist">
         <button class="${ui.period === 'week' ? 'on' : ''}" data-act="period" data-p="week">7 أيام</button>
         <button class="${ui.period === 'month' ? 'on' : ''}" data-act="period" data-p="month">30 يومًا</button>
@@ -1117,8 +1127,10 @@
 
       ${tip ? `<div class="insight fade-in">🔎 <p>${tip}</p></div>` : ''}
 
+      </div><div class="main">
       <h2 class="h2">كل عادة على حدة · اضغط للتقويم والتفاصيل</h2>
       <div class="list">${cards}</div>
+      </div></div>
     `;
   }
 
@@ -1146,6 +1158,7 @@
         <div><p class="eyebrow">${L.length ? countHabits(L.length) : 'لا عادات بعد'}</p><h1 class="h1">عاداتي</h1></div>
         <button class="icon-btn" data-act="add" aria-label="إضافة عادة">${ICON.plus}</button>
       </header>
+      <div class="cols"><div class="main">
       ${L.length ? `<div class="list" id="sortable">${rows}</div>` : ''}
       <button class="btn accent block" data-act="add" style="margin-top:14px">${ICON.plus} عادة جديدة</button>
       ${arch.length ? `<details class="archive" ${ui.archOpen ? 'open' : ''}>
@@ -1153,8 +1166,10 @@
         <p class="sub">لا تظهر في يومك ولا تُحسب عليك، وسجلها محفوظ. استعدها متى شئت.</p>
         <div class="list">${archRows}</div>
       </details>` : ''}
+      </div><div class="main">
       ${(() => { const g = tplGrid((t) => !isQuit(t), state.habits.length); return g ? `<h2 class="h2">أو ابدأ من قالب</h2>${g}` : ''; })()}
       ${(() => { const g = tplGrid(isQuit, state.habits.length + 4); return g ? `<h2 class="h2">أو أقلع عن عادة</h2>${g}` : ''; })()}
+      </div></div>
     `;
   }
 
@@ -1186,7 +1201,7 @@
     const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button class="${String(state.settings[key]) === String(v) ? 'on' : ''}" data-act="setting" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
     return `
       <header class="top fade-in"><div><p class="eyebrow">بياناتك في ملف تملكه</p><h1 class="h1">الإعدادات</h1></div></header>
-
+      <div class="cols"><div class="main">
       <h2 class="h2">بياناتك</h2>
       <div class="group fade-in">
         <button class="rowlink" data-act="sync"><span class="ri">${ICON.swap}</span><span><b>المزامنة بين الأجهزة</b><small class="${Sync.code ? 'sync-st' : ''}">${Sync.code ? syncText() : 'الجوال واللابتوب ببيانات واحدة، برمز واحد'}</small></span></button>
@@ -1211,6 +1226,7 @@
         <div class="setting"><span>أصوات الإنجاز</span>${seg('sound', [['on', 'تشغيل'], ['off', 'إيقاف']])}</div>
       </div>
 
+      </div><div class="main">
       <h2 class="h2">العلم وراء التطبيق</h2>
       <div class="science">${SCIENCE.map((s) => `<details class="sci"><summary><span>${s.i}</span>${s.t}</summary><p>${s.p}</p><div class="in-app">في التطبيق: ${s.a}</div><cite>${esc(s.c)}</cite></details>`).join('')}</div>
 
@@ -1218,6 +1234,7 @@
       <div class="group"><button class="rowlink danger" data-act="reset"><span class="ri">${ICON.reset}</span><span><b>مسح كل البيانات</b><small>صدّر نسخة احتياطية أولًا</small></span></button></div>
       <button class="jr-lock" data-act="update">${ICON.reset}<span>الإصدار <b class="num">${APP_VERSION}</b> · تحقق من التحديث</span></button>
       <p class="sub" style="text-align:center;margin-top:4px">${Sync.code ? 'تُحفظ بياناتك على هذا الجهاز، ونسخة مشفّرة منها تصل أجهزتك.' : 'تُحفظ بياناتك على هذا الجهاز فقط.'} صدّرها دوريًا كنسخة احتياطية.</p>
+      </div></div>
     `;
   }
 
@@ -2656,20 +2673,25 @@
   document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.archive')) ui.archOpen = e.target.open; }, true);
   // ضغطة مطوّلة على عادة في «اليوم» تفتحها (الإعدادات والملاحظات) بدل تسجيلها
   let lp = null, lpFired = false;
+  function openFromRow(row) {
+    if (lp) { clearTimeout(lp.t); lp = null; }
+    const h = habitById(row.dataset.id); if (!h) return;
+    haptic(); openForm(h, null, 'notes');
+    if (!state.settings.lpUsed) { state.settings.lpUsed = true; save(); }
+  }
   document.addEventListener('pointerdown', (e) => {
     const row = e.target.closest('#view .habit[data-id]');
-    if (!row || e.target.closest('.chip')) return;
+    if (!row || e.button > 0 || e.target.closest('.chip')) return;
     lpFired = false;
-    lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
-      lpFired = true; lp = null;
-      const h = habitById(row.dataset.id); if (!h) return;
-      haptic(); openForm(h, null, 'notes');
-      if (!state.settings.lpUsed) { state.settings.lpUsed = true; save(); }
-    }, 480) };
+    lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => { lpFired = true; openFromRow(row); }, 480) };
   });
   const lpCancel = (e) => { if (lp && (e.type !== 'pointermove' || Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10)) { clearTimeout(lp.t); lp = null; } };
   ['pointerup', 'pointercancel', 'pointermove'].forEach((t) => document.addEventListener(t, lpCancel));
-  document.addEventListener('contextmenu', (e) => { if (e.target.closest('#view .habit')) e.preventDefault(); });
+  document.addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('#view .habit'); if (!row) return;
+    e.preventDefault();
+    if (MOUSE.matches) openFromRow(row); // الزر الأيمن في اللابتوب يقوم مقام الضغط المطوّل
+  });
 
   // السحب على شريط الأيام: الأيام الأقدم على اليمين، فالسحب لليسار يكشفها
   let wkTouch = null;
